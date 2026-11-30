@@ -10,9 +10,14 @@
 //
 // `--force-name` is what a `ham2k-` key needs — see the repository README.
 
+import { copyFile, mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { build } from 'esbuild'
 import { buildExtension } from '@ham2k/extension-tools'
 
 const { outDir } = await buildExtension(build, { dir: import.meta.dirname })
+const assets = join(outDir, 'assets')
+await mkdir(assets, { recursive: true })
+await copyFile(new URL('./assets/CWT.h2kset.json', import.meta.url), join(assets, 'CWT.h2kset'))
 
 console.log('built', outDir)

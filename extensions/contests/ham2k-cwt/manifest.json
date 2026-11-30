@@ -7,7 +7,7 @@
   "category": "contest",
   "icon": "clock-fast",
   "accentColor": "#4527A0",
-  "api": 2,
+  "api": 21,
   "keywords": [
     "contest",
     "cwt",
@@ -21,6 +21,7 @@
     "adifFields",
     "dataFile",
     "export",
+    "keyerSets",
     "lookup",
     "ref:cwt",
     "scoring",

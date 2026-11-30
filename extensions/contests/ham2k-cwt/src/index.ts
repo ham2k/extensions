@@ -32,6 +32,7 @@ import type {
   FormElement,
   HookContext,
   JSONValue,
+  KeyerSetsHook,
   LoggingControlDescriptor,
   Ref,
   RefLink,
@@ -64,6 +65,7 @@ import { createPrefill } from "./integration/prefill.ts"
 import { callFilterCategory } from '../../../../packages/spot-filters/src/index.ts'
 import { callFilter } from './data/spot-filter.ts'
 
+import keyerSet from "../assets/CWT.h2kset.json" with { type: "json" }
 import manifest from "../manifest.json" with { type: "json" }
 
 /// The ref type an operation stores. It is data in the operator's log, so it
@@ -496,6 +498,15 @@ defineExtension({
       key: manifest.key,
     })
     registerHook('lookup', { hook: prefill.lookup, key: manifest.key })
+    registerHook('keyerSets', {
+      hook: {
+        async getSets() {
+          const { name, messages, labels } = keyerSet
+          return [{ kind: 'cw', id: 'cwt-cw', name, messages, labels }]
+        },
+      } satisfies KeyerSetsHook,
+      key: manifest.key,
+    })
     registerHook('dataFile', { hook: DataFile, key: DataFile.key })
     registerHook(callFilterCategory, { hook: callFilter, key: manifest.key })
   },

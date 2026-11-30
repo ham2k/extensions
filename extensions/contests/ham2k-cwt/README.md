@@ -65,6 +65,35 @@ the dates and exchanges shown are examples. They illustrate the shared CWT
 UI using the published GitHub bundle, not installation of the reserved
 `ham2k-cwt` package. No contacts or session settings were changed for capture.
 
+## CW keyer
+
+In **CW Keyer Messages → Message Set → Extensions → CWops CWT**, choose
+**CWT CW**. This version requires extension API 21. F2 previews and sends
+your first name and configured member number, QTH, or `CWA`, such as
+`ROB CWA`. If F2 says **Set CWT exchange**, fill in both fields in CWT setup.
+
+For a standalone import, save [the same preset](assets/CWT.h2kset.json) as
+`CWT.h2kset`. Open **CW Keyer Messages → Message Set → Manage CW Sets… →
+Import** and select the file.
+
+| Key | Run | Search & Pounce |
+| --- | --- | --- |
+| F1 | `CQ CWT` and your call | `CQ CWT` and your call |
+| F2 | Your exchange | Your exchange |
+| F3 | `TU`, your call, and `CWT` | `TU` |
+| F4 | Your call | Your call |
+| F5 | Their call | Their call |
+| F6 | Their call and your exchange | Repeat your exchange |
+| F7 | `QRS PSE` | `QRS PSE` |
+| F8 | `AGN?` | `AGN?` |
+
+With Enter Sends Messages on, use Enter in Run to call CQ or answer a
+caller. After you copy their exchange, Enter sends thanks and logs the
+contact. In S&P, the first Enter sends your call. Use F4 to call again while
+waiting. After you copy and confirm their exchange, Enter sends yours and
+logs the contact. With Enter Sends Messages off, the function keys still
+follow the radio's operating style and Enter returns to normal logging.
+
 ## Where the call history comes from
 
 Ham2K downloads the N1MM-format CWOPS file from Super Check History to suggest
