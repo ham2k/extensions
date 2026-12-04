@@ -29,6 +29,7 @@ import type {
 
 import { TYPE, suggestedExchange } from "./exchange.ts"
 import { tFor } from "./i18n.ts"
+import { keyerSets } from "./keyer.ts"
 import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
 import { CQWWScorer, ZONE_PATTERN, contestTitle, cqwwCallInfo, normalizeZone } from "./scorer.ts"
 import { QTH_PATTERN, cabrilloLocation, guessedQth, normalizeQth, sendsQth } from "./qth.ts"
@@ -507,6 +508,7 @@ defineExtension({
     registerHook(`ref:${TYPE}`, { hook: RefHandler, key: manifest.key })
     registerHook('adifFields', { hook: AdifFieldsHook, key: manifest.key })
     registerHook('export', { hook: ExportHook, key: manifest.key })
+    registerHook('keyerSets', { hook: keyerSets, key: manifest.key })
     registerHook('scoring', {
       hook: contestScorer(CQWWScorer, { scope: { refTypes: [TYPE] } }),
       key: manifest.key,
