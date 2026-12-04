@@ -1,3 +1,6 @@
 Log the [ARRL 160-Meter Contest](https://www.arrl.org/160-meter), from W/VE or DX.
 
 Call history file, full scoring, section and DXCC multipliers, and dupe alerts.
+
+Select **ARRL 160 CW** in the CW keyer for Run, Search & Pounce, and Enter
+Sends Messages.
