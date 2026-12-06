@@ -7,7 +7,7 @@
   "category": "contest",
   "icon": "broom",
   "accentColor": "#00539F",
-  "api": 18,
+  "api": 21,
   "keywords": [
     "contest",
     "arrl",
@@ -38,6 +38,7 @@
     "adifFields",
     "dataFile",
     "export",
+    "keyerSets",
     "lookup",
     "ref:arrl-ss",
     "scoring"

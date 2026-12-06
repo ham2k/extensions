@@ -33,6 +33,7 @@ import type {
 } from "@ham2k/extension-sdk"
 
 import { tFor } from "./i18n.ts"
+import { keyerSets } from "./keyer.ts"
 import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
 import type { SSMode } from "./schedule.ts"
 import { contestTitle, scoringHook } from "./scorer.ts"
@@ -653,6 +654,7 @@ defineExtension({
     registerHook(`ref:${TYPE}`, { hook: RefHandler, key: manifest.key })
     registerHook('adifFields', { hook: AdifFieldsHook, key: manifest.key })
     registerHook('export', { hook: ExportHook, key: manifest.key })
+    registerHook('keyerSets', { hook: keyerSets, key: manifest.key })
     registerHook('scoring', {
       hook: scoringHook(),
       key: manifest.key,
