@@ -16,7 +16,7 @@ export interface R1VhfEvent {
   short: string
   bands: string[]
   /// When it runs, as the IARU R1 VHF Handbook states it: the [nth] full
-  /// weekend of [month] (0-based) — see `nextStartDate`.
+  /// weekend of [month] (0-based) — see `startOfEvent`.
   weekend: { month: number; nth: number }
 }
 
@@ -39,12 +39,6 @@ export function eventFor(key: string | undefined | null): R1VhfEvent | undefined
   return key ? EVENTS_BY_KEY[key] : undefined
 }
 
-const DAY = 24 * 60 * 60 * 1000
-
-/// How long a finished running is still offered as itself — long enough to
-/// log it after the weekend — before the date moves on to next year's.
-const GRACE_DAYS = 3
-
 /// The Saturday of the [nth] full weekend of [month]. The first Saturday of a
 /// month always has its Sunday in the same month, so the nth full weekend is
 /// simply the nth Saturday.
@@ -53,15 +47,16 @@ function weekendSaturday(year: number, { month, nth }: R1VhfEvent['weekend']): n
   return Date.UTC(year, month, 1 + ((6 - firstDay + 7) % 7) + (nth - 1) * 7)
 }
 
-/// `2026-08-01` — the Saturday [event]'s next running starts, UTC. Rolls to
-/// next year's [GRACE_DAYS] after the weekend ends. Written out rather than
-/// localized, the same form the QSO parties use: these are the sponsor's
-/// dates, and an operator checks them against the rules.
-export function nextStartDate(event: R1VhfEvent, nowMillis: number): string {
-  const year = new Date(nowMillis).getUTCFullYear()
-  const thisYear = weekendSaturday(year, event.weekend)
-  const start = thisYear + (2 + GRACE_DAYS) * DAY < nowMillis ? weekendSaturday(year + 1, event.weekend) : thisYear
-  const at = new Date(start)
+/// When [event]'s running in [year] starts: 0000 UTC on its Saturday.
+export function startOfEvent(event: R1VhfEvent, year: number): number {
+  return weekendSaturday(year, event.weekend)
+}
+
+/// `2026-08-01` — the Saturday [event]'s running in [year] starts, UTC,
+/// written out rather than localized, the same form the QSO parties use: these
+/// are the sponsor's dates, and an operator checks them against the rules.
+export function eventDate(event: R1VhfEvent, year: number): string {
+  const at = new Date(startOfEvent(event, year))
   const pad = (value: number) => `${value}`.padStart(2, '0')
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`
 }

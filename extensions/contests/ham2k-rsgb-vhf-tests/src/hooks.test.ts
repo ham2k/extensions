@@ -101,20 +101,40 @@ test('the contest ADIF is handed to the core writer alone, with the privacy choi
   }
 })
 
-test("each suggestion names the day its next running starts", async (t) => {
+test("each suggestion names the day of the running nearest the operation's log, else today", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 9, 20) })
   const names = async (searchTerm: string) =>
     ((await rsgb.runHook('activity', 'suggest', { searchTerm })) as { ref: string; name: string }[])
       .map((s) => s.name)
 
   // A one-off from the RSGB calendar, and a monthly session from its rule —
-  // January's having passed, next year's.
+  // next January's being nearer than last.
   assert.deepEqual(await names('marconi'), ['144MHz CW Marconi • 2026-11-07'])
   assert.deepEqual(await names('january 144mhz ukac'), ['January 144MHz UKAC • 2027-01-05'])
 
-  // Past the calendar's last listed year, the name alone — never a stale date.
+  // A one-off listed more than two months ahead is still the one coming,
+  // not this year's, already past.
+  t.mock.timers.setTime(Date.UTC(2026, 11, 7))
+  assert.deepEqual(await names('432mhz afs'), ['432MHz AFS • 2027-02-07'])
+
+  // Soon after the calendar's last listed year, its last running is still
+  // the one near; once none is within two months and none is listed ahead,
+  // the name alone — never a wrong date.
   t.mock.timers.setTime(Date.UTC(2028, 0, 1))
+  assert.deepEqual(await names('marconi'), ['144MHz CW Marconi • 2027-11-06'])
+  t.mock.timers.setTime(Date.UTC(2029, 5, 1))
   assert.deepEqual(await names('marconi'), ['144MHz CW Marconi'])
+
+  // An operation logged at last year's session is last year's.
+  const operation = { uuid: "op", startAtMillisMin: Date.UTC(2026, 0, 6, 20) }
+  const [ukac] = (await rsgb.runHook('activity', 'suggest', { searchTerm: 'january 144mhz ukac', operation })) as { name: string; label: string; year: number }[]
+  assert.equal(ukac.name, 'January 144MHz UKAC • 2026-01-06')
+  assert.equal(ukac.label, 'January 144MHz UKAC 2026')
+
+  const controls = (await rsgb.runHook("activity", "operationControls", {
+    operation: { ...operation, refs: [{ type: "rsgb-vhf-tests", ref: "RSGB-144-UKAC-JAN" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  assert.equal(controls[0].input.form.elements.find((element) => element.key === "year")?.value, 2026)
 })
 
 test("the Low Power and Backpackers events forbid spotting and self-spotting; the rest leave both to the operator", async () => {
@@ -149,4 +169,17 @@ test("an event this release does not know drops the flags a restricted one left 
     ref: { type: "rsgb-vhf-tests", ref: "RSGB-RETIRED", assistance: false, selfSpotting: false },
   })) as Record<string, unknown>
   assert.equal("assistance" in ref || "selfSpotting" in ref, false)
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await rsgb.runHook("ref:rsgb-vhf-tests", "decorateRef", { ref: { type: "rsgb-vhf-tests", ref: "RSGB-144-UKAC-JAN", ...ref } })) as { label: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "January 144MHz UKAC 2025")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "January 144MHz UKAC" })
+  assert.equal(legacy.label, "January 144MHz UKAC")
+  assert.equal(legacy.year, undefined)
 })

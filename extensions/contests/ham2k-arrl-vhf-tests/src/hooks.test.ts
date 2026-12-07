@@ -178,11 +178,11 @@ test("each contact is scored from the grid its own segment was operating from", 
   assert.notEqual(moved.q10.value, stayed.q10.value, 'after it, EM12aa to FN42aa is not FN32aa to FN42aa')
 })
 
-test("each suggestion names the weekend its next running starts", async (t) => {
-  // New Year's Day: every running is this year's, on the dates the ARRL
-  // published for 2026.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) })
-  const suggestions = (await vhf.runHook("activity", "suggest", {})) as { ref: string; name: string }[]
+test("each suggestion names the weekend of the running nearest the operation's log, else today", async (t) => {
+  // July 1, nothing logged: every running nearest is this year's, on the
+  // dates the ARRL published for 2026.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 6, 1) })
+  const suggestions = (await vhf.runHook("activity", "suggest", {})) as { ref: string; name: string; year: number }[]
   assert.deepEqual(Object.fromEntries(suggestions.map((s) => [s.ref, s.name])), {
     "ARRL-VHF-JAN": "ARRL VHF January • 2026-01-17",
     "ARRL-VHF-JUN": "ARRL VHF June • 2026-06-13",
@@ -192,14 +192,22 @@ test("each suggestion names the weekend its next running starts", async (t) => {
     "ARRL-10G-SEP": "ARRL 10 GHz and Up - September • 2026-09-19",
   })
 
-  // A few days after the January weekend it is still that running; a week
-  // after, next year's.
-  const january = async () =>
-    ((await vhf.runHook("activity", "suggest", { searchTerm: "january" })) as { name: string }[])[0].name
-  t.mock.timers.setTime(Date.UTC(2026, 0, 22))
-  assert.equal(await january(), "ARRL VHF January • 2026-01-17")
-  t.mock.timers.setTime(Date.UTC(2026, 0, 24))
-  assert.equal(await january(), "ARRL VHF January • 2027-01-16")
+  // By August, January's nearest running is next year's.
+  const january = async (operation?: Record<string, unknown>) =>
+    ((await vhf.runHook("activity", "suggest", { searchTerm: "january", operation })) as { name: string; year: number; label: string }[])[0]
+  t.mock.timers.setTime(Date.UTC(2026, 7, 1))
+  assert.equal((await january()).name, "ARRL VHF January • 2027-01-16")
+
+  // An operation logged on the 2025 weekend is 2025's, whenever it is set up.
+  const logged = { uuid: "op", startAtMillisMin: Date.UTC(2025, 0, 18, 20) }
+  const past = await january(logged)
+  assert.equal(past.year, 2025)
+  assert.equal(past.label, "ARRL VHF January 2025")
+
+  const controls = (await vhf.runHook("activity", "operationControls", {
+    operation: { ...logged, refs: [{ type: "arrl-vhf-tests", ref: "ARRL-VHF-JAN" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  assert.equal(controls[0].input.form.elements.find((element) => element.key === "year")?.value, 2025)
 })
 
 test("OPERATORS names whoever logged, then the operation's station owner", async () => {
@@ -209,4 +217,17 @@ test("OPERATORS names whoever logged, then the operation's station owner", async
   const qsos = (qsosFor(3) as Record<string, unknown>[]).map((qso, i) => ({ ...qso, our: { call: 'N0DEV', operatorCall: i === 0 ? 'K1ABC' : 'W2DEF' } }))
   const { content } = (await vhf.runHook('export', 'generateExport', { operation, qsos, exportType: 'arrl-vhf-tests-cabrillo' })) as { content: string }
   assert.ok(content.includes('\nOPERATORS: K1ABC W2DEF @N1OWN\n'), content)
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await vhf.runHook("ref:arrl-vhf-tests", "decorateRef", { ref: { type: "arrl-vhf-tests", ref: "ARRL-VHF-JAN", ...ref } })) as { label: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "ARRL VHF January 2025")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "ARRL VHF January" })
+  assert.equal(legacy.label, "ARRL VHF January")
+  assert.equal(legacy.year, undefined)
 })

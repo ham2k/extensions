@@ -30,14 +30,14 @@ const TYPE = 'ohspota'
 const SETUP = { type: TYPE, ourPark: 'HOC', ourCategory: 'MPO', ourPower: 'HP' }
 const operation: Record<string, JSONValue> = { uuid: 'op-1', stationCall: 'N0DEV', grid: 'EN91', refs: [SETUP] }
 
-test('the setup form asks for our park, our power and our entry category, and nothing else', async () => {
+test('the setup form asks for our park, our power, our entry category and the year, and nothing else', async () => {
   // The three things the sponsor's Cabrillo header carries. A field the sponsor
   // does not read is a question the operator answers for nothing.
   const [control] = (await oh.runHook('activity', 'operationControls', { operation })) as {
     input: { form: { elements: { type: string; key?: string }[] } }
   }[]
   const keys = control.input.form.elements.filter((e) => e.type === 'field').map((e) => e.key)
-  assert.deepEqual(keys, ['ourPark', 'ourPower', 'ourCategory'])
+  assert.deepEqual(keys, ['ourPark', 'ourPower', 'ourCategory', 'year'])
 })
 
 test('the only file offered is the Cabrillo', async () => {

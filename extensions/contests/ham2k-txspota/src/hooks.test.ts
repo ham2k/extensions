@@ -57,11 +57,11 @@ const qso = {
   refs: [{ type: 'pota', ref: 'US-9001' }],
 }
 
-test('the setup form asks only for the power class, which the score adds', async () => {
+test('the setup form asks only for the power class, which the score adds, and the year', async () => {
   const [control] = (await tx.runHook('activity', 'operationControls', { operation: operationFor() })) as {
     input: { form: { elements: { type: string; key?: string }[] } }
   }[]
-  assert.deepEqual(control.input.form.elements.filter((e) => e.type === 'field').map((e) => e.key), ['ourPower'])
+  assert.deepEqual(control.input.form.elements.filter((e) => e.type === 'field').map((e) => e.key), ['ourPower', 'year'])
 })
 
 test('one file is offered per Texas park, and none without one', async () => {

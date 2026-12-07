@@ -163,7 +163,7 @@ test("the setup form asks the entry, each axis undeclared to begin with", async 
   }[]
   const elements = controls[0].input.form.elements
   // The rules line, one note per verdict, sits between the exchange and the entry.
-  assert.deepEqual(elements.map((e) => e.key ?? e.type), ['mode', 'stationType', 'exchange', 'markdown', 'markdown', 'operator', 'band', 'power', 'section', 'club'])
+  assert.deepEqual(elements.map((e) => e.key ?? e.type), ['mode', 'year', 'stationType', 'exchange', 'markdown', 'markdown', 'operator', 'band', 'power', 'section', 'club'])
   for (const key of ['operator', 'band', 'power']) {
     const select = elements.find((e) => e.key === key)
     assert.equal(select?.value, '')

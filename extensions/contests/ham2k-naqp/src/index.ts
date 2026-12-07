@@ -15,6 +15,8 @@
 import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { cabrilloOperators } from "@ham2k/lib-contest-station"
+import { asMonth, knownYear, monthField, monthName, nearestMonth, runningForOperation, yearField } from "@ham2k/lib-event-year"
+import type { Running } from "@ham2k/lib-event-year"
 import { needsGuess, stampedExchange, theirStateFields, withTheirFields } from "@ham2k/lib-contest-exchange"
 import { adifForExport, annotateCallAgainstCountryFile, contestScorer, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
@@ -35,10 +37,61 @@ import { LOCATION_PATTERN, VALID_LOCATIONS, firstName, normalizeLocation, ourExc
 import { type Exchange, TYPE, suggestedExchange } from "./exchange.ts"
 import { tFor } from "./i18n.ts"
 import { OPERATOR_CLASSES, POWER_CLASSES, cabrilloCategories } from "./entry.ts"
-import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
+import { MODES, nearestMode, relevanceFor, runningMonths, startsOfContest } from "./schedule.ts"
+import type { NAQPMode } from "./schedule.ts"
 import { NAQPScorer, contestTitle } from "./scorer.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// [mode]'s runnings in [year]: NAQP runs twice a year in each mode, so the
+/// year alone does not say which.
+function runningsOf(mode: NAQPMode): (year: number) => Running[] {
+  return (year) => startsOfContest(year, mode).map((startMillis) => ({ year, month: new Date(startMillis).getUTCMonth() + 1, startMillis }))
+}
+
+/// The running [operation] is for in [mode]: the one its log begins nearest,
+/// or for an empty log the one nearest today. Stored on the ref, never
+/// re-derived from today, which would move a past operation's label to the
+/// next running whenever its setup was saved.
+async function runningFor(operation: Record<string, JSONValue> | undefined, mode: NAQPMode, ctx: HookContext): Promise<Running> {
+  return (await runningForOperation(operation, ctx, runningsOf(mode)))
+    ?? runningsOf(mode)(new Date().getUTCFullYear())[0]
+}
+
+/// Which running a ref names: its own year and month. A month that is not
+/// one of [mode]'s (the mode was changed in setup) moves to the nearest one
+/// [mode] runs in that year. Either is undefined when the ref does not name
+/// it, rather than a guess that would then read as the operator's answer;
+/// the setup form offers what the log says.
+function storedRunningOf(ref: Record<string, JSONValue>, mode: string): { year?: number; month?: number } {
+  const year = knownYear(ref)
+  const month = asMonth(ref.month)
+  return { year, month: month && isMode(mode) ? nearestMonth(month, runningMonths(mode)) : month }
+}
+
+/// "NAQP CW January 2027", with whatever of the running is known.
+function labelFor(mode: string, { year, month }: { year?: number; month?: number }): string {
+  return ['NAQP', mode, month ? monthName(month) : '', year ?? ''].filter((part) => part !== '').join(' ')
+}
+
+/// `2027-01-09` — the Saturday a running starts. Written out rather than
+/// localized, the same form the QSO parties use: these are the sponsor's UTC
+/// dates, and an operator checks them against the rules.
+function fmtUtcDate(millis: number): string {
+  const at = new Date(millis)
+  const pad = (value: number) => `${value}`.padStart(2, '0')
+  return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`
+}
+
+/// The months NAQP runs in, each with the modes that run then, for the setup
+/// form: which months are a mode's depends on the mode chosen beside it.
+const MONTH_OPTIONS = [...new Set(MODES.flatMap(runningMonths))]
+  .sort((a, b) => a - b)
+  .map((month) => ({ month, note: MODES.filter((mode) => runningMonths(mode).includes(month)).join(', ') }))
+
+function isMode(mode: string): mode is NAQPMode {
+  return (MODES as string[]).includes(mode)
+}
 
 /// What a search has to contain to offer these contests. Matched as "does the
 /// alias contain what was typed", so "qso party" finds them among the state
@@ -96,27 +149,39 @@ const ActivityHook = {
     if (term && !ALIASES.some((alias) => alias.includes(term))) return []
 
     const now = Date.now()
-    return MODES.map((mode) => ({
-      type: TYPE,
-      mode,
-      // A suggestion is persisted VERBATIM and never runs through
-      // `decorateRef`, so everything the operation row reads has to be here,
-      // and the labels must match what `decorateRef` composes.
-      program: 'Contest',
-      // The date is what tells the runnings apart at a glance — the same
-      // `description • date` line the QSO parties show.
-      name: `${t('activityDescription')} • ${nextContestDate(now, mode)}`,
-      label: `NAQP ${mode}`,
-      shortLabel: `NAQP ${mode}`,
-      relevance: relevanceFor(now, mode),
+    return Promise.all(MODES.map(async (mode) => {
+      // The running this operation is for, kept on the ref so that its label
+      // never follows the calendar to a later one.
+      const { year, month, startMillis } = await runningFor(operation, mode, ctx)
+      return {
+        type: TYPE,
+        mode,
+        year,
+        month,
+        // A suggestion is persisted VERBATIM and never runs through
+        // `decorateRef`, so everything the operation row reads has to be here,
+        // and the labels must match what `decorateRef` composes.
+        program: 'Contest',
+        // The date is what tells the runnings apart at a glance — the same
+        // `description • date` line the QSO parties show.
+        name: `${t('activityDescription')} • ${fmtUtcDate(startMillis)}`,
+        label: labelFor(mode, { year, month }),
+        shortLabel: `NAQP ${mode}`,
+        relevance: relevanceFor(now, mode),
+      }
     }))
   },
 
   async operationControls(
-    _args: { operation: Record<string, JSONValue> },
+    { operation }: { operation: Record<string, JSONValue> },
     ctx: HookContext,
   ): Promise<LoggingControlDescriptor[]> {
     const t = tFor(ctx)
+    const ref = refOfType(operation, TYPE)
+    const mode = str(ref?.mode)
+    // Which running, from the log: how an operation stored without one, or
+    // with the wrong one, is put right.
+    const running = await runningFor(operation, isMode(mode) ? mode : nearestMode(Date.now()), ctx)
     return [
       {
         key: 'naqp/setup',
@@ -140,6 +205,8 @@ const ActivityHook = {
                 // NAQP runs these as separate contests on separate weekends.
                 options: [{ value: 'CW', label: 'CW' }, { value: 'SSB', label: 'SSB' }, { value: 'RTTY', label: 'RTTY' }],
               },
+              yearField(ctx, running.year, ref?.year),
+              monthField(ctx, running.month, MONTH_OPTIONS),
               // `ourName`/`ourLocation`, not `name`/`location`: a form field
               // key IS a key on the ref, and `name` is the slot `decorateRef`
               // writes the activity row's subtitle into. Naming them plainly
@@ -260,13 +327,15 @@ const RefHandler = {
 
   async decorateRef({ ref }: { ref: Ref }, ctx: HookContext): Promise<Ref> {
     const mode = str((ref as Record<string, JSONValue>).mode)
-    const label = mode ? `NAQP ${mode}` : tFor(ctx)('unconfigured')
+    const running = storedRunningOf(ref as Record<string, JSONValue>, mode)
+    const label = mode ? labelFor(mode, running) : tFor(ctx)('unconfigured')
     const { name, location } = ourExchange(ref as Record<string, JSONValue>)
     return {
       ...ref,
+      ...running,
       program: 'Contest',
       label,
-      shortLabel: label,
+      shortLabel: mode ? `NAQP ${mode}` : label,
       name: [name, location].filter((x) => x).join(' ') || tFor(ctx)('notConfigured'),
     }
   },

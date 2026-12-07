@@ -10,7 +10,7 @@ import { fixtureOperation, loadExtension } from "./sdkGapTesting.ts"
 
 const contest = await loadExtension(() => import("./index.ts"), { hostCalls: { getSettings: () => ({ operatorSection: 'eny' }) } })
 
-type Suggestion = { name: string; label: string; shortLabel: string; relevance: number }
+type Suggestion = { year?: number; name: string; label: string; shortLabel: string; relevance: number }
 type Element = { type?: string; key?: string; value?: unknown; visibleWhen?: unknown }
 
 test("the activity search offers the contest, dated and labelled as the operation will show it", async (t) => {
@@ -24,7 +24,7 @@ test("the activity search offers the contest, dated and labelled as the operatio
   // Saved as offered: a contest added here and never set up still knows which
   // side we are on, for the keyer as for the scorer.
   assert.equal((suggestion as unknown as { stationType: string }).stationType, 'wve')
-  const decorated = (await contest.runHook("ref:arrl-160", "decorateRef", { ref: { type: "arrl-160", section: 'CT' } })) as Suggestion
+  const decorated = (await contest.runHook("ref:arrl-160", "decorateRef", { ref: { type: "arrl-160", section: 'CT', year: suggestion.year } })) as Suggestion
   assert.equal(suggestion.label, decorated.label)
   assert.equal(suggestion.shortLabel, decorated.shortLabel)
   assert.equal(decorated.name, 'CT')
@@ -77,4 +77,32 @@ test("the operation's title carries what we send", async () => {
     contest.runHook("ref:arrl-160", "suggestOperationTitle", { ref: { type: 'arrl-160', ...ref }, operation: fixtureOperation({ stationCall }) })
   assert.deepEqual(await title({ section: 'ct' }), { for: 'ARRL 160', subtitle: 'CT' })
   assert.deepEqual(await title({ section: 'CT', stationType: 'dx' }), { for: 'ARRL 160', subtitle: undefined })
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await contest.runHook("ref:arrl-160", "decorateRef", { ref: { type: "arrl-160", ...ref } })) as { label: string; shortLabel: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "ARRL 160 2025")
+  assert.equal(past.shortLabel, "ARRL 160")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "ARRL 160" })
+  assert.equal(legacy.label, "ARRL 160")
+  assert.equal(legacy.year, undefined)
+})
+
+test("an activity is for the running its operation's log begins nearest", async () => {
+  const operation = { uuid: "op", startAtMillisMin: Date.UTC(2025, 11, 6, 3) }
+  const [suggestion] = (await contest.runHook("activity", "suggest", { searchTerm: "", operation })) as { year: number; label: string; name: string }[]
+  assert.equal(suggestion.year, 2025)
+  assert.equal(suggestion.label, "ARRL 160 2025")
+  assert.match(suggestion.name, / • 2025-12-05$/)
+
+  const controls = (await contest.runHook("activity", "operationControls", {
+    operation: { ...operation, refs: [{ type: "arrl-160" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  const year = controls[0].input.form.elements.find((element) => element.key === "year")
+  assert.equal(year?.value, 2025)
 })

@@ -14,6 +14,7 @@ import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { theirStateFields } from "@ham2k/lib-contest-exchange"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloClub, cabrilloOperators, clubField } from "@ham2k/lib-contest-station"
+import { knownYear, runningForOperation, yearField, yearly } from "@ham2k/lib-event-year"
 import { adifForExport, contestScorer, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
   ActivitySuggestion,
@@ -31,11 +32,31 @@ import type {
 
 import { tFor } from "./i18n.ts"
 import { cabrilloLocation, normalizeSection } from "./location.ts"
-import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
+import { MODES, contestDate, nearestMode, relevanceFor, startOfContest } from "./schedule.ts"
+import type { ARRLDXMode } from "./schedule.ts"
 import { ARRLDXScorer, POWER_PATTERN, contestTitle, isWveCall, weAreWve } from "./scorer.ts"
 import { BAND_CLASSES, OPERATOR_CLASSES, POWER_CLASSES, cabrilloCategories, contestRules, transmitterColumns } from "./entry.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// "ARRL DX CW 2026" — the label for [year]'s running of [mode], or
+/// "ARRL DX CW" for an operation whose year is not known.
+function labelFor(mode: string, year: number | undefined): string {
+  return year ? `ARRL DX ${mode} ${year}` : `ARRL DX ${mode}`
+}
+
+function isMode(mode: string): mode is ARRLDXMode {
+  return (MODES as string[]).includes(mode)
+}
+
+/// The year [operation] runs [mode] in: the running its log begins nearest,
+/// or for an empty log the one nearest today. Stored on the ref, never
+/// re-derived from today, which would move a past operation's label to the
+/// next running whenever its setup was saved.
+async function yearFor(operation: Record<string, JSONValue> | undefined, mode: ARRLDXMode, ctx: HookContext): Promise<number> {
+  const running = await runningForOperation(operation, ctx, yearly((year) => startOfContest(year, mode)))
+  return running?.year ?? new Date().getUTCFullYear()
+}
 
 /// The ref type an operation stores. It is data in the operator's log, so it
 /// stays what the app's own built-in wrote there whatever this package is
@@ -118,19 +139,25 @@ const ActivityHook = {
     if (term && !ALIASES.some((alias) => alias.includes(term))) return []
 
     const now = Date.now()
-    return MODES.map((mode) => ({
-      type: TYPE,
-      mode,
-      // A suggestion is persisted VERBATIM and never runs through
-      // `decorateRef`, so everything the operation row reads has to be here,
-      // and the labels must match what `decorateRef` composes.
-      program: 'Contest',
-      // The date is what tells the runnings apart at a glance — the same
-      // `description • date` line the QSO parties show.
-      name: `${t('activityDescription')} • ${nextContestDate(now, mode)}`,
-      label: `ARRL DX ${mode}`,
-      shortLabel: `ARRL DX ${mode}`,
-      relevance: relevanceFor(now, mode),
+    return Promise.all(MODES.map(async (mode) => {
+      // The running this operation is for, kept on the ref so that its label
+      // never follows the calendar to a later year.
+      const year = await yearFor(operation, mode, ctx)
+      return {
+        type: TYPE,
+        mode,
+        // A suggestion is persisted VERBATIM and never runs through
+        // `decorateRef`, so everything the operation row reads has to be here,
+        // and the labels must match what `decorateRef` composes.
+        program: 'Contest',
+        year,
+        // The date is what tells the runnings apart at a glance — the same
+        // `description • date` line the QSO parties show.
+        name: `${t('activityDescription')} • ${contestDate(year, mode)}`,
+        label: labelFor(mode, year),
+        shortLabel: `ARRL DX ${mode}`,
+        relevance: relevanceFor(now, mode),
+      }
     }))
   },
 
@@ -141,6 +168,8 @@ const ActivityHook = {
     const t = tFor(ctx)
     const ref = refOfType(args.operation, TYPE)
     const ours = weAreWve(args.operation, ref)
+    const mode = str(ref?.mode)
+    const year = await yearFor(args.operation, isMode(mode) ? mode : nearestMode(Date.now()), ctx)
 
     return [
       {
@@ -165,6 +194,9 @@ const ActivityHook = {
                 value: nearestMode(Date.now()),
                 options: [{ value: 'CW', label: 'CW' }, { value: 'Phone', label: 'Phone' }],
               },
+              // Which year's running, from the log: how an operation stored
+              // without a year, or with the wrong one, is put right.
+              yearField(ctx, year, ref?.year),
               {
                 type: 'field',
                 fieldType: 'radio',
@@ -295,9 +327,15 @@ const RefHandler = {
   async decorateRef({ ref }: { ref: Ref }, ctx: HookContext): Promise<Ref> {
     const r = ref as Record<string, JSONValue>
     const mode = str(r.mode)
-    const label = mode ? `ARRL DX ${mode}` : tFor(ctx)('unconfigured')
+    // The operation's own year, never today's running: this runs again on
+    // every setup saved. A ref that names none stays without one, rather than
+    // storing a guess that would then read as the operator's answer; its setup
+    // form offers the year its log says.
+    const year = knownYear(r)
+    const label = mode ? labelFor(mode, year) : tFor(ctx)('unconfigured')
+    const shortLabel = mode ? `ARRL DX ${mode}` : label
     const sent = str(r.exchange)
-    const decorated = { ...ref, program: 'Contest', label, shortLabel: label, name: sent || tFor(ctx)('notConfigured') }
+    const decorated = { ...ref, year, program: 'Contest', label, shortLabel, name: sent || tFor(ctx)('notConfigured') }
     return withRules(decorated, contestRules((ref as Record<string, JSONValue>).operator))
   },
 

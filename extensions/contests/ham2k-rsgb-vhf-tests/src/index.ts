@@ -37,14 +37,45 @@ import type {
 } from "@ham2k/extension-sdk"
 
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
+import { knownYear, nearestRunning, operationStartMillis, storedYearIn, utcYear, yearField, yearly } from "@ham2k/lib-event-year"
 import { GRID_PATTERN, REG1TEST_BAND, suggestedGrid, qsonToReg1test, refOfType, serial as serialFor, str, theirGridFields, trimmedGrid } from "@ham2k/lib-vhf-contests"
 
-import { nextStartDate } from "./calendar.ts"
+import { dateIn, isComputed, nextStartDate, startIn } from "./calendar.ts"
 import { EVENTS, contestRules, eventFor, hasDistrictExchange, type RsgbVhfEvent } from "./events.ts"
 import { tFor } from "./i18n.ts"
 import { RSGBVHFScorer, contestTitle } from "./scorer.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// How far a log, or a setup made ahead, may be from a listed running and
+/// still be that running's: operations are set up a month or two ahead.
+const NEAR_MILLIS = 60 * 24 * 60 * 60 * 1000
+
+/// The year of [event]'s running nearest [millis]. An event whose dates are
+/// listed rather than computed is known only in the years listed: a running
+/// past is that one only while it is near, since the next may simply not be
+/// listed yet; else the next listed one, however far ahead; else [millis]'s
+/// own year, with no date to show.
+function yearAt(event: RsgbVhfEvent, millis: number): number {
+  const near = isComputed(event.key) ? Infinity : NEAR_MILLIS
+  const next = nextStartDate(event.key, millis)
+  return nearestRunning(millis, yearly((year) => startIn(event.key, year)), near)?.year
+    ?? (next ? Number(next.slice(0, 4)) : utcYear(millis))
+}
+
+/// When [operation]'s log begins, or for an empty log now: what the year of
+/// the running it is for is read from. Stored on the ref, never re-derived
+/// from today, which would move a past operation's label to the next running
+/// whenever its setup was saved.
+async function logStart(operation: Record<string, JSONValue> | undefined, ctx: HookContext): Promise<number> {
+  return (await operationStartMillis(operation, ctx)) ?? Date.now()
+}
+
+/// The event's name and [year], or the name alone for an operation whose year
+/// is not known.
+function labelFor(event: RsgbVhfEvent, year: number | undefined): string {
+  return year ? `${event.name} ${year}` : event.name
+}
 
 /// The ref type an operation stores. It is data in the operator's log, so it
 /// stays what the app's own built-in wrote there whatever this package is
@@ -60,25 +91,29 @@ function serial(qso: Record<string, JSONValue>, field: string): string {
 }
 
 const ActivityHook = {
-  async suggest({ searchTerm }: SuggestArgs, _ctx: HookContext): Promise<ActivitySuggestion[]> {
+  async suggest({ searchTerm, operation }: SuggestArgs, ctx: HookContext): Promise<ActivitySuggestion[]> {
     const term = (searchTerm ?? '').trim().toUpperCase()
-    const now = Date.now()
+    const start = await logStart(operation, ctx)
     return EVENTS
       .filter((event) => !term
         || event.key.includes(term)
         || event.name.toUpperCase().includes(term)
         || event.short.toUpperCase().includes(term))
-      .map((event) => withRules({
+      .map((event) => [event, yearAt(event, start)] as const)
+      .map(([event, year]) => withRules({
         type: TYPE,
         ref: event.key,
         // The date is what an operator scanning the list chooses by — the
-        // same `name • date` line the QSO parties show. Only here: the ref
-        // names the event, not a year's running, so `decorateRef` has no
-        // date to give it. An event the calendar does not date yet shows
-        // its name alone rather than a stale date.
-        name: [event.name, nextStartDate(event.key, now)].filter((part) => part).join(' • '),
+        // same `name • date` line the QSO parties show, for the running this
+        // operation is for. Only here: `decorateRef` names the event alone.
+        // A year the calendar does not date the event in shows its name
+        // alone rather than a wrong date.
+        name: [event.name, dateIn(event.key, year)].filter((part) => part).join(' • '),
         program: 'Contest',
-        label: event.name,
+        // The running this suggestion is for, kept on the ref so that its
+        // label never follows the calendar to a later year.
+        year,
+        label: labelFor(event, year),
         shortLabel: event.short,
       }, contestRules(event.key)))
   },
@@ -103,6 +138,9 @@ const ActivityHook = {
         value: currentKey || options[0]?.value,
         options,
       },
+      // Which year's running, from the log: how an operation stored without
+      // a year, or with the wrong one, is put right.
+      yearField(ctx, yearAt(eventFor(currentKey) ?? EVENTS[0], await logStart(operation, ctx)), storedYearIn(operation, [TYPE])),
       // What the rules allow, following the event above.
       ...rulesNotes(ctx, 'ref', options.map((option) => option.value), contestRules),
     ]
@@ -231,7 +269,13 @@ const RefHandler = {
     // Through `withRules` even here: an event this release no longer knows
     // must not keep the flags a restricted one left on the ref.
     if (!event) return withRules({ ...ref, program: 'Contest', label: tFor(ctx)('unconfigured') }, contestRules(ref.ref))
-    return withRules({ ...ref, ref: event.key, program: 'Contest', label: event.name, shortLabel: event.short, name: event.name }, contestRules(event.key))
+    // The operation's own year, never today's running: this runs again on
+    // every setup saved, long after the running it was logged in.
+    // A ref that names none stays without one, rather than storing a guess
+    // that would then read as the operator's answer; its setup form offers
+    // the year its log says.
+    const year = knownYear(ref as Record<string, unknown>)
+    return withRules({ ...ref, ref: event.key, year, program: 'Contest', label: labelFor(event, year), shortLabel: event.short, name: event.name }, contestRules(event.key))
   },
 
   async suggestOperationTitle(

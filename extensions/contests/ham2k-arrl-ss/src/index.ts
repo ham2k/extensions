@@ -14,6 +14,7 @@ import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloClub, cabrilloOperators, clubField } from "@ham2k/lib-contest-station"
+import { knownYear, runningForOperation, yearField, yearly } from "@ham2k/lib-event-year"
 import { adifForExport, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
   ActivitySuggestion,
@@ -33,7 +34,7 @@ import type {
 } from "@ham2k/extension-sdk"
 
 import { tFor } from "./i18n.ts"
-import { MODES, nearestMode, nextContestDate, relevanceFor } from "./schedule.ts"
+import { MODES, contestDate, nearestMode, relevanceFor, startOfContest } from "./schedule.ts"
 import type { SSMode } from "./schedule.ts"
 import { contestTitle, scoringHook } from "./scorer.ts"
 import { TYPE } from "./type.ts"
@@ -72,9 +73,23 @@ function str(value: JSONValue | undefined): string {
   return typeof value === 'string' ? value : ''
 }
 
-/// "ARRL SS CW", "ARRL SS Phone" — the label for a running of [mode].
-function labelFor(mode: string): string {
-  return contestTitle({ mode })
+/// "ARRL SS CW 2026", "ARRL SS Phone 2026" — the label for [year]'s running of
+/// [mode], or "ARRL SS CW" for an operation whose year is not known.
+function labelFor(mode: string, year: number | undefined): string {
+  return year ? `${contestTitle({ mode })} ${year}` : contestTitle({ mode })
+}
+
+function isMode(mode: string): mode is SSMode {
+  return (MODES as string[]).includes(mode)
+}
+
+/// The year [operation] runs [mode] in: the running its log begins nearest,
+/// or for an empty log the one nearest today. Stored on the ref, never
+/// re-derived from today, which would move a past operation's label to the
+/// next running whenever its setup was saved.
+async function yearFor(operation: Record<string, JSONValue> | undefined, mode: SSMode, ctx: HookContext): Promise<number> {
+  const running = await runningForOperation(operation, ctx, yearly((year) => startOfContest(year, mode)))
+  return running?.year ?? new Date().getUTCFullYear()
 }
 
 /// A serial as it should appear in an export: whatever is on the ref, as digits.
@@ -184,26 +199,35 @@ const ActivityHook = {
     if (term && !ALIASES.some((alias) => alias.includes(term))) return []
 
     const now = Date.now()
-    return MODES.map((mode) => ({
-      type: TYPE,
-      mode,
-      // A suggestion is persisted VERBATIM and never runs through
-      // `decorateRef`, so everything the operation row reads has to be here,
-      // and the labels must match what `decorateRef` composes.
-      program: 'Contest',
-      name: `${t('activityDescription')} • ${nextContestDate(now, mode)}`,
-      label: labelFor(mode),
-      shortLabel: labelFor(mode),
-      relevance: relevanceFor(now, mode),
+    return Promise.all(MODES.map(async (mode) => {
+      // The running this operation is for, kept on the ref so that its label
+      // never follows the calendar to a later year.
+      const year = await yearFor(operation, mode, ctx)
+      return {
+        type: TYPE,
+        mode,
+        // A suggestion is persisted VERBATIM and never runs through
+        // `decorateRef`, so everything the operation row reads has to be here,
+        // and the labels must match what `decorateRef` composes.
+        program: 'Contest',
+        year,
+        name: `${t('activityDescription')} • ${contestDate(year, mode)}`,
+        label: labelFor(mode, year),
+        shortLabel: contestTitle({ mode }),
+        relevance: relevanceFor(now, mode),
+      }
     }))
   },
 
   async operationControls(
-    _args: { operation: Record<string, JSONValue> },
+    args: { operation: Record<string, JSONValue> },
     ctx: HookContext,
   ): Promise<LoggingControlDescriptor[]> {
     const t = tFor(ctx)
     const profileSection = await ourSectionDefault()
+    const ref = refOfType(args.operation, TYPE)
+    const mode = str(ref?.mode)
+    const year = await yearFor(args.operation, isMode(mode) ? mode : nearestMode(Date.now()), ctx)
     return [
       {
         key: 'arrl-ss/setup',
@@ -226,6 +250,9 @@ const ActivityHook = {
                 value: nearestMode(Date.now()),
                 options: MODES.map((mode: SSMode) => ({ value: mode, label: t(`mode_${mode}`) })),
               },
+              // Which year's running, from the log: how an operation stored
+              // without a year, or with the wrong one, is put right.
+              yearField(ctx, year, ref?.year),
               // The entry IS the precedence we send, so it is asked first and
               // named for that. "Not declared" first: see entry.ts.
               {
@@ -436,9 +463,15 @@ const RefHandler = {
   async decorateRef({ ref }: { ref: Ref }, ctx: HookContext): Promise<Ref> {
     const t = tFor(ctx)
     const mode = str((ref as Record<string, JSONValue>).mode)
-    const label = mode ? labelFor(mode) : t('unconfigured')
+    // The operation's own year, never today's running: this runs again on
+    // every setup saved. A ref that names none stays without one, rather than
+    // storing a guess that would then read as the operator's answer; its setup
+    // form offers the year its log says.
+    const year = knownYear(ref as Record<string, JSONValue>)
+    const label = mode ? labelFor(mode, year) : t('unconfigured')
+    const shortLabel = mode ? contestTitle({ mode }) : label
     const own = ourExchange(ref as Record<string, JSONValue>)
-    const decorated = { ...ref, program: 'Contest', label, shortLabel: label, name: own || t('notConfigured') }
+    const decorated = { ...ref, year, program: 'Contest', label, shortLabel, name: own || t('notConfigured') }
     return withRules(decorated, contestRules((ref as Record<string, JSONValue>).entry))
   },
 

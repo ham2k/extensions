@@ -33,11 +33,11 @@ const qsos = [{ uuid: 'q0', their: { call: 'W0AW' }, band: '20m', mode: 'CW', st
 
 type Option = { exportType: string; exportKey?: string; filename?: string; priority?: number }
 
-test('the setup form asks nothing: the power classes are taken on the web form and score nothing', async () => {
+test('the setup form asks only which year: the power classes are taken on the web form and score nothing', async () => {
   const [control] = (await fl.runHook('activity', 'operationControls', { operation: operationFor() })) as {
-    input: { form: { elements: { type: string }[] } }
+    input: { form: { elements: { type: string; key?: string }[] } }
   }[]
-  assert.deepEqual(control.input.form.elements.filter((e) => e.type === 'field'), [])
+  assert.deepEqual(control.input.form.elements.filter((e) => e.type === 'field').map((e) => e.key), ['year'])
 })
 
 test('one file is offered per park, and none without one', async () => {

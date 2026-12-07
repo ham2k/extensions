@@ -15,6 +15,8 @@ import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloOperators } from "@ham2k/lib-contest-station"
+import { asMonth, knownYear, monthField, monthName, nearestRunning, operationStartMillis, utcYear, yearField } from "@ham2k/lib-event-year"
+import type { Running } from "@ham2k/lib-event-year"
 import { needsGuess, stampedExchange, theirStateFields, withTheirFields } from "@ham2k/lib-contest-exchange"
 import { adifForExport, contestScorer, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
@@ -38,10 +40,71 @@ import { type Exchange, TYPE, ourExchange, refOfType, serial, serialOf, str, sug
 import { HISTORY_URL, firstName, loadHistory, parseHistory, removeHistory } from "./history.ts"
 import { LOCATION_PATTERN, VALID_LOCATIONS, normalizeLocation } from "./locations.ts"
 import { type QsyHost, type QsySet, QsyWatcher, RECENT_MILLIS, previousContact, setOf } from "./qsy.ts"
-import { nextContestDate, relevanceFor } from "./schedule.ts"
+import { RUNNINGS, relevanceFor } from "./schedule.ts"
 import { CONTEST_TITLE, SprintScorer } from "./scorer.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// The runnings this release lists, the sponsor's own published dates.
+function listedRunnings(year: number): Running[] {
+  return RUNNINGS.filter((start) => utcYear(start) === year)
+    .map((startMillis) => ({ year, month: new Date(startMillis).getUTCMonth() + 1, startMillis }))
+}
+
+/// How far a log may begin from a listed running and still be that running's.
+const SAME_RUNNING_MILLIS = 7 * 24 * 60 * 60 * 1000
+
+/// How far ahead an operation is set up: a month or two.
+const SET_UP_AHEAD_MILLIS = 60 * 24 * 60 * 60 * 1000
+
+/// The running [operation] is for: the listed one its log begins near, or for
+/// a log from a season this release does not list, that season's own month.
+/// For an empty log, the listed one near today, else the next one listed,
+/// however far ahead; with none (the list is updated by hand each season),
+/// this year and no month rather than a listed running months past. Stored on the ref, never re-derived
+/// from today, which would move a past operation's label to the next running
+/// whenever its setup was saved. The Sprint runs twice a year, so the year
+/// alone would not say which.
+async function runningFor(
+  operation: Record<string, JSONValue> | undefined,
+  ctx: HookContext,
+): Promise<{ year: number; month?: number; startMillis?: number }> {
+  const logStart = await operationStartMillis(operation, ctx)
+  if (logStart !== undefined) {
+    return nearestRunning(logStart, listedRunnings, SAME_RUNNING_MILLIS)
+      ?? { year: utcYear(logStart), month: new Date(logStart).getUTCMonth() + 1, startMillis: logStart }
+  }
+  const now = Date.now()
+  const ahead = RUNNINGS.find((start) => start >= now)
+  return nearestRunning(now, listedRunnings, SET_UP_AHEAD_MILLIS)
+    ?? (ahead === undefined ? undefined : listedRunnings(utcYear(ahead)).find((running) => running.startMillis === ahead))
+    ?? { year: utcYear(now) }
+}
+
+/// Which running a ref names: its own year and month, either undefined when
+/// the ref does not name it, rather than a guess that would then read as the
+/// operator's answer; the setup form offers what the log says.
+function storedRunningOf(ref: Record<string, JSONValue>): { year?: number; month?: number } {
+  return { year: knownYear(ref), month: asMonth(ref.month) }
+}
+
+/// "SSB Sprint November 2026" — the month its UTC start falls in, as the
+/// date the activity search shows does — with whatever of it is known.
+function labelFor({ year, month }: { year?: number; month?: number }): string {
+  return [CONTEST_TITLE, month ? monthName(month) : '', year ?? ''].filter((part) => part !== '').join(' ')
+}
+
+/// `2026-11-01 0000Z` — the rules' own UTC start, which is what an operator
+/// checks against them.
+function fmtUtcStart(millis: number): string {
+  const at = new Date(millis)
+  const pad = (value: number) => `${value}`.padStart(2, '0')
+  return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())} 0000Z`
+}
+
+/// Every month, for the setup form: the Sprint's months are whichever the
+/// sponsor publishes each season.
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, index) => ({ month: index + 1 }))
 
 /// The Cabrillo CONTEST line and ADIF CONTEST_ID — "DO NOT PUT THE YEAR OR
 /// USE PH INSTEAD OF SSB."
@@ -183,25 +246,33 @@ const ActivityHook = {
     if (term && !searchMatches(term)) return []
 
     const now = Date.now()
+    // The running this operation is for, kept on the ref so that its label
+    // never follows the calendar to a later one.
+    const { year, month, startMillis } = await runningFor(operation, ctx)
     return [{
       type: TYPE,
       // A suggestion is persisted VERBATIM and never runs through
       // `decorateRef`, so everything the operation row reads has to be here,
       // and the labels must match what `decorateRef` composes.
       program: 'Contest',
-      name: `${t('activityDescription')} • ${nextContestDate(now)}`,
-      label: CONTEST_TITLE,
+      year,
+      month,
+      name: startMillis === undefined ? t('activityDescription') : `${t('activityDescription')} • ${fmtUtcStart(startMillis)}`,
+      label: labelFor({ year, month }),
       shortLabel: CONTEST_TITLE,
       relevance: relevanceFor(now),
     }]
   },
 
   async operationControls(
-    _args: { operation: Record<string, JSONValue> },
+    { operation }: { operation: Record<string, JSONValue> },
     ctx: HookContext,
   ): Promise<LoggingControlDescriptor[]> {
     const t = tFor(ctx)
     const profileName = await ourNameDefault()
+    // Which running, from the log: how an operation stored without one, or
+    // with the wrong one, is put right.
+    const running = await runningFor(operation, ctx)
     return [
       {
         key: `${TYPE}/setup`,
@@ -215,6 +286,8 @@ const ActivityHook = {
           form: {
             title: t('setupLabel'),
             elements: [
+              yearField(ctx, running.year, refOfType(operation, TYPE)?.year),
+              monthField(ctx, running.month, MONTH_OPTIONS),
               // `ourName`/`ourLocation`, not `name`/`location`: a form field
               // key IS a key on the ref, and `name` is the slot `decorateRef`
               // writes the activity row's subtitle into.
@@ -358,10 +431,12 @@ const RefHandler = {
   async decorateRef({ ref }: { ref: Ref }, ctx: HookContext): Promise<Ref> {
     const t = tFor(ctx)
     const { name, location } = ourExchange(ref as Record<string, JSONValue>)
+    const running = storedRunningOf(ref as Record<string, JSONValue>)
     const decorated = {
       ...ref,
+      ...running,
       program: 'Contest',
-      label: CONTEST_TITLE,
+      label: labelFor(running),
       shortLabel: CONTEST_TITLE,
       name: [name, location].filter((x) => x).join(' ') || t('notConfigured'),
     }

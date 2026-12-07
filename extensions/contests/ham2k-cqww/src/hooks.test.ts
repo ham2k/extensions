@@ -72,6 +72,7 @@ test("the activity search offers all three runnings, the nearest first, labelled
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 9, 15) })
   const suggestions = (await cqww.runHook("activity", "suggest", { searchTerm: "cq" })) as {
     mode: string
+    year: number
     name: string
     label: string
     shortLabel: string
@@ -81,14 +82,16 @@ test("the activity search offers all three runnings, the nearest first, labelled
   const ranked = [...suggestions].sort((a, b) => b.relevance - a.relevance).map((s) => s.mode)
   assert.deepEqual(ranked, ["SSB", "CW", "RTTY"])
 
-  // Each names the weekend it runs — RTTY already past, so next year's.
+  // Each names the weekend nearest today — RTTY's three weeks past, which is
+  // the one an operation set up now, with nothing logged yet, is likeliest
+  // to be entering.
   const dates = Object.fromEntries(suggestions.map((s) => [s.mode, s.name.split(" • ")[1]]))
-  assert.deepEqual(dates, { SSB: "2026-10-24", CW: "2026-11-28", RTTY: "2027-09-25" })
+  assert.deepEqual(dates, { SSB: "2026-10-24", CW: "2026-11-28", RTTY: "2026-09-26" })
 
   // A suggestion is saved verbatim; a label that differs from decorateRef's
   // would change the moment the operation is edited.
   const ssb = suggestions.find((s) => s.mode === "SSB")!
-  const decorated = (await cqww.runHook("ref:cqww", "decorateRef", { ref: { type: "cqww", mode: "SSB" } })) as { label: string; shortLabel: string }
+  const decorated = (await cqww.runHook("ref:cqww", "decorateRef", { ref: { type: "cqww", mode: "SSB", year: ssb.year } })) as { label: string; shortLabel: string }
   assert.equal(ssb.label, decorated.label)
   assert.equal(ssb.shortLabel, decorated.shortLabel)
 })
@@ -203,4 +206,39 @@ test("the setup form shows the rules line that follows the operator class", asyn
   const at = (key: string) => elements.findIndex((el) => el.key === key)
   const first = elements.indexOf(notes[0])
   assert.ok(at("qth") < first && first < at("operator"))
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await cqww.runHook("ref:cqww", "decorateRef", { ref: { type: "cqww", mode: "SSB", ...ref } })) as { label: string; shortLabel: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "CQ WW SSB 2025")
+  assert.equal(past.shortLabel, "CQ WW SSB")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "CQ WW SSB" })
+  assert.equal(legacy.label, "CQ WW SSB")
+  assert.equal(legacy.year, undefined)
+  // A mode the form no longer offers keeps its name rather than reading as
+  // not set up.
+  assert.equal((await decorate({ mode: "PH", year: 2024 })).label, "CQ WW PH 2024")
+})
+
+test("an activity is for the running its operation's log begins nearest", async () => {
+  const suggest = async (operation: Record<string, unknown>) =>
+    (await cqww.runHook("activity", "suggest", { operation })) as { mode: string; year: number; label: string; name: string }[]
+  // Logged on the 2025 SSB weekend and set up afterwards: 2025's, every mode.
+  const suggestions = await suggest({ uuid: "op", startAtMillisMin: Date.UTC(2025, 9, 26, 3) })
+  const first = suggestions.find((s) => s.mode === "SSB")!
+  assert.equal(first.year, 2025)
+  assert.equal(first.label, "CQ WW SSB 2025")
+  assert.match(first.name, / • 2025-10-25$/)
+  assert.ok(suggestions.every((s) => s.year === 2025))
+
+  const controls = (await cqww.runHook("activity", "operationControls", {
+    operation: { uuid: "op", startAtMillisMin: Date.UTC(2025, 10, 30, 3), refs: [{ type: "cqww", mode: "CW" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  const year = controls[0].input.form.elements.find((element) => element.key === "year")
+  assert.equal(year?.value, 2025)
 })

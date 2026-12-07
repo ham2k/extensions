@@ -101,10 +101,11 @@ test('the contest ADIF is handed to the core writer alone, with the privacy choi
   }
 })
 
-test("each suggestion names the weekend its next running starts", async (t) => {
-  // New Year's Day: every running is this year's. July's Subregional is the
-  // first full weekend (the 4th) — app-polo's table had it on a Wednesday.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) })
+test("each suggestion names the weekend of the running nearest the operation's log, else today", async (t) => {
+  // June 1, nothing logged: every running nearest is this year's. July's
+  // Subregional is the first full weekend (the 4th) — app-polo's table had it
+  // on a Wednesday.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 5, 1) })
   const suggestions = (await r1.runHook("activity", "suggest", {})) as { ref: string; name: string }[]
   assert.deepEqual(Object.fromEntries(suggestions.map((s) => [s.ref, s.name])), {
     "R1-VHF-SUB1-MARCH": "Subregional 1 - March • 2026-03-07",
@@ -117,8 +118,27 @@ test("each suggestion names the weekend its next running starts", async (t) => {
     "R1-VHF-MARCONI-NOVEMBER": "Marconi Memorial CW 145 MHz - November • 2026-11-07",
   })
 
-  // A week after a weekend, its suggestion offers next year's.
-  t.mock.timers.setTime(Date.UTC(2026, 9, 12))
-  const uhf = (await r1.runHook("activity", "suggest", { searchTerm: "uhf" })) as { name: string }[]
-  assert.equal(uhf[0].name, "UHF - October • 2027-10-02")
+  // An operation logged on last year's weekend is last year's.
+  const operation = { uuid: "op", startAtMillisMin: Date.UTC(2025, 9, 4, 15) }
+  const uhf = (await r1.runHook("activity", "suggest", { searchTerm: "uhf", operation })) as { name: string; label: string; year: number }[]
+  assert.equal(uhf[0].name, "UHF - October • 2025-10-04")
+  assert.equal(uhf[0].label, "UHF - October 2025")
+
+  const controls = (await r1.runHook("activity", "operationControls", {
+    operation: { ...operation, refs: [{ type: "r1-vhf-tests", ref: "R1-VHF-UHF-OCTOBER" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  assert.equal(controls[0].input.form.elements.find((element) => element.key === "year")?.value, 2025)
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await r1.runHook("ref:r1-vhf-tests", "decorateRef", { ref: { type: "r1-vhf-tests", ref: "R1-VHF-SUB1-MARCH", ...ref } })) as { label: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "Subregional 1 - March 2025")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "Subregional 1 - March" })
+  assert.equal(legacy.label, "Subregional 1 - March")
+  assert.equal(legacy.year, undefined)
 })

@@ -35,6 +35,7 @@ import type {
   SuggestArgs,
   TitleSuggestion,
 } from "@ham2k/extension-sdk"
+import { knownYear, runningForOperation, sameDayEachYear, storedYearIn, utcYear, yearField, yearly } from "@ham2k/lib-event-year"
 
 import { cabrilloPower, declaredCategory, declaredPower } from "./entry.ts"
 import {
@@ -53,16 +54,36 @@ function str(value: JSONValue | undefined): string {
   return typeof value === 'string' ? value : ''
 }
 
-/// `Ohio State Parks On The Air 2026`. The year is the one the dates name, not
-/// the year the label is rendered in: an operation run in September would
-/// otherwise be relabelled the moment the calendar turned.
-const LABEL = `${NAME} ${new Date(START_MILLIS).getUTCFullYear()}`
+/// The year the event's dates name — the edition an activity added now is for.
+const EDITION = utcYear(START_MILLIS)
+
+/// The year [operation] runs the event in: the running its log begins nearest,
+/// taking the dates' day in every year, or for an empty log the one nearest
+/// today. Not simply the year the dates name: an operation entered after the
+/// weekend is that weekend's, even once the dates have moved to next year's.
+async function yearFor(operation: Record<string, JSONValue> | undefined, ctx: HookContext): Promise<number> {
+  return (await runningForOperation(operation, ctx, yearly(sameDayEachYear(START_MILLIS))))?.year ?? EDITION
+}
+
+/// `Ohio State Parks On The Air 2026`, for the OPERATION's year, stored on its ref (`knownYear`):
+/// built from the event's dates, an operation would be relabelled the next
+/// time its setup was saved after they moved to the next year.
+function labelFor(year: number | undefined): string {
+  return year ? `${NAME} ${year}` : NAME
+}
 
 /// The activity row's subtitle for an operation with no park set up. `suggest`
 /// and `decorateRef` both use it: a suggestion is persisted verbatim without
 /// `decorateRef` ever being called, so two wordings would have one operation
 /// read differently by how it was added.
-const SUBTITLE = `${NAME} • ${fmtUtcDate(START_MILLIS)}`
+///
+/// The day only for the edition the dates name: an operation from another
+/// year shows its year, since the event's day that year is not known here,
+/// and one whose year is not known shows neither.
+function subtitleFor(year: number | undefined): string {
+  if (year === EDITION) return `${NAME} • ${fmtUtcDate(START_MILLIS)}`
+  return year ? `${NAME} • ${year}` : NAME
+}
 
 function fmtUtcDate(millis: number): string {
   const at = new Date(millis)
@@ -93,7 +114,7 @@ function relevanceAt(nowMillis: number): number {
 const ActivityHook = {
   /// Everything the app displays is carried HERE: the suggestion path persists
   /// what this returns verbatim and never calls `decorateRef`.
-  async suggest({ searchTerm, scoped }: SuggestArgs, _ctx: HookContext): Promise<ActivitySuggestion[]> {
+  async suggest({ searchTerm, scoped, operation }: SuggestArgs, ctx: HookContext): Promise<ActivitySuggestion[]> {
     const term = (searchTerm ?? '').trim().toUpperCase()
     const namesUs = !term
       || manifest.shortName.includes(term)
@@ -104,11 +125,15 @@ const ActivityHook = {
       || term === 'OH'
     if (!namesUs && !scoped) return []
 
+    // The running this operation is for, kept on the ref so that its label
+    // never follows the event's dates to a later year.
+    const year = await yearFor(operation, ctx)
     return [{
       type: TYPE,
-      name: SUBTITLE,
+      year,
+      name: subtitleFor(year),
       program: 'Contest',
-      label: LABEL,
+      label: labelFor(year),
       shortLabel: manifest.shortName,
       relevance: relevanceAt(Date.now()),
     }]
@@ -161,6 +186,7 @@ const ActivityHook = {
         value: declaredCategory(ref)?.value,
         options: CATEGORIES.map((category) => ({ value: category.value, label: `${category.value} — ${category.description}` })),
       },
+      yearField(ctx, await yearFor(operation, ctx), storedYearIn(operation, [TYPE, LEGACY_TYPE])),
       {
         type: 'markdown',
         text: [
@@ -255,12 +281,17 @@ const RefHandler = {
 
   async decorateRef({ ref }: { ref: Ref }, _ctx: HookContext): Promise<Ref> {
     const park = configuredOurPark(undefined, ref as Record<string, JSONValue>)
+    // A ref that names no year stays without one, rather than storing a
+    // guess that would then read as the operator's answer; its setup form
+    // offers the year its log says.
+    const year = knownYear(ref as Record<string, unknown>)
     return {
       ...ref,
+      year,
       program: 'Contest',
-      label: LABEL,
+      label: labelFor(year),
       shortLabel: park ? `${manifest.shortName}: ${park}` : manifest.shortName,
-      name: PARK_BY_ABBREVIATION[park]?.name ?? SUBTITLE,
+      name: PARK_BY_ABBREVIATION[park]?.name ?? subtitleFor(year),
     }
   },
 

@@ -95,7 +95,7 @@ band map, a contest map and Logbook of the World uploads:
 - **The state-park events** — `ham2k-txspota`, `ham2k-flspota`,
   `ham2k-gaspota`, `ham2k-ohspota` and `ham2k-wispota` — are one extension
   each, written for the catalog from each sponsor's own rules rather than
-  ported or generated. They share NO code, deliberately: each scorer follows
+  ported or generated. They share no scoring code, deliberately: each scorer follows
   its own sponsor and is free to diverge, and they already do — Texas adds its
   multipliers, Georgia scores hunters by a formula of their own, Ohio splits a
   multi-park operator into one entry per park. Each file cites the rules
@@ -448,6 +448,21 @@ yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
     into another one's source and two copies of a scoring table diverge. The
     writer is contest-agnostic, the shape `@ham2k/lib-qson-cabrillo`'s is, so
     if the host ever carries it only the manifests change.
+  - `@ham2k/lib-event-year` — which year an event's operation belongs to.
+    An event's label names its year (`New York QSO Party 2026`, and the month
+    too for one that runs more than once a year in the same mode: `NAQP CW
+    January 2027`), and the host re-decorates a ref whenever its setup is
+    saved, long after the extension's dates have moved on. So the running is
+    stored on the ref — `year`, and `month` where needed — and every label is
+    built from the ref, never from the dates. The operation's log says which
+    running it is: the one its first contact falls nearest, or for an empty
+    log the one nearest today. `suggest` stores it when the activity is added,
+    and the setup form carries it as a Year (and Month) field filled in from
+    the log, so an operation stored without one, or with the wrong one, is
+    put right by opening its setup and saving it. A ref saved before keeps
+    the year its label already ends in; one with none stays without a year
+    until then, rather than storing a guess. Field Day, Winter Field Day, NRRL
+    NFD and Region 1 Field Day keep their running in `ref` and predate it.
   - `@ham2k/lib-contest-rules` — what a contest's rules say about spotting
     assistance and self-spotting, the two things the host can rule out for an
     operation. A contest states them on its ref (`assistance: false`,

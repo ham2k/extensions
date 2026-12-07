@@ -23,6 +23,7 @@ import type {
   SuggestArgs,
 } from "@ham2k/extension-sdk"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
+import { type RunningsIn, runningForOperation, sameDayEachYear, utcYear, yearField, yearly } from "@ham2k/lib-event-year"
 
 import {
   ROVING_STATION_CLASSES,
@@ -250,6 +251,29 @@ function fmtUtcDay(millis: number): string {
   return `${fmtUtcDate(millis)} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}Z`
 }
 
+/// The year the party's dates name.
+export function partyEdition(party: Party): number {
+  return utcYear(party.periods[0]?.startMillis || Date.now())
+}
+
+/// The party's runnings: its dates' weekend, and the same day in other years,
+/// which is near enough to say which one a log belongs to.
+export function partyRunnings(party: Party): RunningsIn {
+  return yearly(sameDayEachYear(party.periods[0]?.startMillis || Date.now()))
+}
+
+/// The year [operation] is running the party in: the running its log begins
+/// nearest, or for an empty log the one nearest today. Not the year the dates
+/// name: an operation entered after the weekend is that weekend's even once
+/// the dates have moved to next year's.
+export async function partyYearFor(
+  party: Party,
+  operation: Record<string, JSONValue> | undefined,
+  ctx: HookContext,
+): Promise<number> {
+  return (await runningForOperation(operation, ctx, partyRunnings(party)))?.year ?? partyEdition(party)
+}
+
 /// What the activity row shows beneath the party's name: the party, and the day
 /// it runs.
 ///
@@ -258,21 +282,25 @@ function fmtUtcDay(millis: number): string {
 /// agree: a suggestion is persisted verbatim without ever calling `decorateRef`,
 /// so a subtitle composed differently in the two places would have the same
 /// operation read differently depending on how it was added.
-export function partySubtitle(party: Party): string {
+///
+/// The day only for the edition the dates name: an operation from another
+/// year shows its year, since the party's day that year is not known here,
+/// and one whose year is not known shows neither.
+export function partySubtitle(party: Party, year: number | undefined): string {
   const start = party.periods[0]?.startMillis ?? 0
-  return start ? `${party.name} • ${fmtUtcDate(start)}` : party.name
+  if (start && utcYear(start) === year) return `${party.name} • ${fmtUtcDate(start)}`
+  return year ? `${party.name} • ${year}` : party.name
 }
 
 /// `New York QSO Party 2026` — the year matters in a label, since the same party
 /// comes round every year.
 ///
-/// The year is the one the PARAMS name, not the year the label happens to be
-/// rendered in: an operation run in October 2026 would otherwise have its
-/// activity row relabelled 2027 the moment the calendar turned, which is a claim
-/// about the log that nothing in the log supports.
-export function partyLabel(party: Party): string {
-  const year = new Date(party.periods[0]?.startMillis || Date.now()).getUTCFullYear()
-  return `${party.name} ${year}`
+/// [year] is the OPERATION's, stored on its ref (`knownYear`): built from the
+/// party's dates, an operation run in October 2026 would be relabelled 2027 the
+/// next time its setup was saved after the dates moved, which is a claim about
+/// the log that nothing in the log supports.
+export function partyLabel(party: Party, year: number | undefined): string {
+  return year ? `${party.name} ${year}` : party.name
 }
 
 /// How near this party is, 0..1 — the activity search's ranking.
@@ -396,7 +424,7 @@ export function qsoPartyActivity(params: QsoPartyParams): ActivityHook {
     /// what this returns verbatim and never calls `decorateRef`, so a ref added
     /// by tapping a suggestion would otherwise reach the activities row with
     /// nothing but a code.
-    async suggest({ searchTerm, scoped }: SuggestArgs, _ctx: HookContext): Promise<ActivitySuggestion[]> {
+    async suggest({ searchTerm, scoped, operation }: SuggestArgs, ctx: HookContext): Promise<ActivitySuggestion[]> {
       const term = (searchTerm ?? '').trim().toUpperCase()
       const namesThisParty = !term
         || party.short.toUpperCase().includes(term)
@@ -419,11 +447,15 @@ export function qsoPartyActivity(params: QsoPartyParams): ActivityHook {
       // so a second key holding the same fact could only ever disagree with it.
       // The rules that hold whatever the entry: a suggestion is stored
       // without ever being decorated.
+      // The running this operation is for, kept on the ref so that its label
+      // never follows the party's dates to a later year.
+      const year = await partyYearFor(party, operation, ctx)
       return [withRules({
         type: party.refType,
-        name: partySubtitle(party),
+        year,
+        name: partySubtitle(party, year),
         program: 'Contest',
-        label: partyLabel(party),
+        label: partyLabel(party, year),
         shortLabel: party.short,
         // Nearer ranks higher — running now, this weekend, next month.
         relevance: relevanceOf(party, Date.now()),
@@ -507,6 +539,10 @@ export function qsoPartyActivity(params: QsoPartyParams): ActivityHook {
         label: t('ourEmail'),
         value: ourEmail(party, undefined, ref),
       })
+
+      // Which year's party this is, from the log: how an operation stored
+      // without a year, or with the wrong one, is put right.
+      elements.push(yearField(ctx, await partyYearFor(party, operation, ctx), ref?.year))
 
       elements.push({ type: 'markdown', text: infoMarkdown(party, ctx) })
 

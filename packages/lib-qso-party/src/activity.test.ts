@@ -121,16 +121,17 @@ test('a suggestion carries everything the activity row shows', async () => {
   // The suggestion path persists what this returns VERBATIM and never calls
   // `decorateRef`, so a ref added by tapping a suggestion reaches the activities
   // row with whatever is written here and nothing else.
-  const [suggestion] = await qsoPartyActivity(NY).suggest!({ operation: {} }, ctx)
+  const [suggestion] = await qsoPartyActivity(NY).suggest!({ operation: { uuid: 'op', startAtMillisMin: Date.UTC(2026, 9, 17, 15) } }, ctx)
   assert.equal(suggestion.type, NY.refType)
   assert.equal(suggestion.label, 'New York QSO Party 2026')
   assert.equal(suggestion.shortLabel, 'NYQP')
   assert.equal(suggestion.name, 'New York QSO Party • 2026-10-17')
   assert.equal(suggestion.program, 'Contest')
 
-  // And `decorateRef` composes the same two strings, or the same operation reads
-  // differently depending on how its party was added.
-  const decorated = await qsoPartyRefHandler(NY).decorateRef!({ ref: { type: NY.refType } }, ctx)
+  // And `decorateRef`, run on the suggestion's fields, composes the same two
+  // strings, or the same operation reads differently depending on how its
+  // party was added.
+  const decorated = await qsoPartyRefHandler(NY).decorateRef!({ ref: { type: NY.refType, year: suggestion.year } }, ctx)
   assert.equal(decorated.label, suggestion.label)
   assert.equal(decorated.name, suggestion.name)
   // The county rides along in the short label, which is what the row has room
@@ -142,6 +143,50 @@ test('a suggestion carries everything the activity row shows', async () => {
   assert.equal(located.shortLabel, 'NYQP: ALB')
 })
 
+test("an operation keeps its own year after the party's dates move on", async () => {
+  const handler = qsoPartyRefHandler(NY)
+  // NY's dates are October 17, 2026. Added to an operation whose log is from
+  // the 2025 weekend, the ref is 2025's, not the year the dates name.
+  const loggedIn2025 = { uuid: 'op', startAtMillisMin: Date.UTC(2025, 9, 18, 15) }
+  const [past2025] = await qsoPartyActivity(NY).suggest!({ operation: loggedIn2025 }, ctx)
+  assert.equal(past2025.year, 2025)
+  assert.equal(past2025.label, 'New York QSO Party 2025')
+  // Logged around this year's weekend, this year's.
+  const [current] = await qsoPartyActivity(NY).suggest!({ operation: { uuid: 'op', startAtMillisMin: Date.UTC(2026, 9, 17, 15) } }, ctx)
+  assert.equal(current.year, 2026)
+  assert.equal(current.name, 'New York QSO Party • 2026-10-17')
+
+  // Decorated again once the extension carries 2026's dates, a 2025
+  // operation still reads 2025, and shows its year where it has no date.
+  const past = await handler.decorateRef!({ ref: { type: NY.refType, year: 2025 } }, ctx)
+  assert.equal(past.label, 'New York QSO Party 2025')
+  assert.equal(past.name, 'New York QSO Party • 2025')
+  assert.equal(past.year, 2025)
+
+  // One saved before years were stored has its year in the label it saved.
+  const legacy = await handler.decorateRef!({ ref: { type: NY.refType, label: 'New York QSO Party 2025' } }, ctx)
+  assert.equal(legacy.label, 'New York QSO Party 2025')
+  assert.equal(legacy.year, 2025)
+
+  // One that names no year is not given a guess: its setup form offers the
+  // year its log says, and saving that is what stores one.
+  const unknown = await handler.decorateRef!({ ref: { type: NY.refType } }, ctx)
+  assert.equal(unknown.year, undefined)
+  assert.equal(unknown.label, 'New York QSO Party')
+  assert.equal(unknown.name, 'New York QSO Party')
+})
+
+test("the setup form's Year comes from the operation's log", async () => {
+  const controls = await qsoPartyActivity(NY).operationControls!(
+    { operation: { ...operation(), startAtMillisMin: Date.UTC(2025, 9, 18, 15) } },
+    ctx,
+  )
+  const form = (controls[0].input as FormInputDescriptor).form
+  const year = fieldOf(form, 'year')
+  assert.equal(year.fieldType, 'select')
+  assert.equal(year.value, 2025)
+})
+
 test('the setup form asks where we are, and never which party', async () => {
   // One extension is ONE party: an engine that kept a party picker would ask the
   // operator to choose the party they chose by enabling this extension, and give
@@ -149,7 +194,7 @@ test('the setup form asks where we are, and never which party', async () => {
   const form = await setupForm(NY, { location: 'ALB' })
   const keys = fieldKeys(form)
   assert.equal(keys.includes('ref'), false)
-  assert.deepEqual(keys, ['location', 'operator', 'power', 'station', 'mode', 'overlay', 'email'])
+  assert.deepEqual(keys, ['location', 'operator', 'power', 'station', 'mode', 'overlay', 'email', 'year'])
   // The location field is prefilled with what the ref already says.
   const location = form.elements.find((element) => 'key' in element && element.key === 'location')
   assert.equal((location as { value?: string } | undefined)?.value, 'ALB')
@@ -160,10 +205,10 @@ test('an axis the sponsor does not classify by is a question nobody is asked', a
   // and for some parties multiplies the score. A party that publishes none is
   // asked nothing.
   const form = await setupForm(NV)
-  assert.deepEqual(fieldKeys(form), ['location', 'email'])
+  assert.deepEqual(fieldKeys(form), ['location', 'email', 'year'])
   // And a party that publishes only power classes is asked only that.
   const wi = await setupForm(WI)
-  assert.deepEqual(fieldKeys(wi), ['location', 'power', 'email'])
+  assert.deepEqual(fieldKeys(wi), ['location', 'power', 'email', 'year'])
 })
 
 test('the name is asked for only by the party that exchanges one', async () => {

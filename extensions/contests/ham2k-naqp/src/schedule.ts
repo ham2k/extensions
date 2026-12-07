@@ -30,6 +30,11 @@ const RUNNINGS_FOR: Record<NAQPMode, Weekend[]> = {
   RTTY: [{ month: 1, lastSaturday: true }, { month: 6, nth: 3 }],
 }
 
+/// The months, 1–12, [mode] runs in each year.
+export function runningMonths(mode: NAQPMode): number[] {
+  return RUNNINGS_FOR[mode].map((weekend) => weekend.month + 1)
+}
+
 /// The Saturday a [weekend] of [year] starts on. A month's first Saturday
 /// always has its Sunday in the same month, so the nth full weekend is simply
 /// the nth Saturday.

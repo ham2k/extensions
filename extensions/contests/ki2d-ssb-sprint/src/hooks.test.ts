@@ -21,7 +21,7 @@ const contest = await loadExtension(() => import("./index.ts"), {
   },
 })
 
-type Suggestion = { name: string; label: string; shortLabel: string; relevance: number }
+type Suggestion = { year?: number; month?: number; name: string; label: string; shortLabel: string; relevance: number }
 type Control = { key: string; label?: string; skipFocus?: boolean; input: Record<string, unknown> & { form?: { elements: { key?: string; value?: unknown }[] } } }
 
 const configured = fixtureOperation({
@@ -29,13 +29,13 @@ const configured = fixtureOperation({
   refs: [{ type: 'ssb-sprint', ourName: 'SEB', ourLocation: 'NY', operator: 'SINGLE-OP', power: 'LOW' }],
 })
 
-test("the activity search offers the next Sprint, dated and labelled as the operation will show it", async (t) => {
+test("the activity search offers the Sprint near today, dated and labelled as the operation will show it", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 9, 26) })
   const suggestions = (await contest.runHook("activity", "suggest", { searchTerm: "sprint" })) as Suggestion[]
   assert.equal(suggestions.length, 1)
   assert.equal(suggestions[0].name.split(" • ")[1], "2026-11-01 0000Z")
 
-  const decorated = (await contest.runHook("ref:ssb-sprint", "decorateRef", { ref: { type: "ssb-sprint" } })) as Suggestion
+  const decorated = (await contest.runHook("ref:ssb-sprint", "decorateRef", { ref: { type: "ssb-sprint", year: suggestions[0].year, month: suggestions[0].month } })) as Suggestion
   assert.equal(suggestions[0].label, decorated.label)
   assert.equal(suggestions[0].shortLabel, decorated.shortLabel)
 })
@@ -57,9 +57,9 @@ test("an operation already running the Sprint is offered nothing, and unrelated 
 test("the setup seeds our name from the profile", async () => {
   const controls = (await contest.runHook("activity", "operationControls", { operation: fixtureOperation() })) as Control[]
   const elements = controls[0].input.form!.elements
-  assert.deepEqual(elements.filter((e) => e.key).map((e) => e.key), ['ourName', 'ourLocation', 'operator', 'power'])
+  assert.deepEqual(elements.filter((e) => e.key).map((e) => e.key), ['year', 'month', 'ourName', 'ourLocation', 'operator', 'power'])
   // The rules line, one note per verdict, sits between the exchange and the entry.
-  assert.deepEqual(elements.slice(2, 5).map((e) => e.key ?? (e as { type?: string }).type), ['markdown', 'markdown', 'operator'])
+  assert.deepEqual(elements.slice(4, 7).map((e) => e.key ?? (e as { type?: string }).type), ['markdown', 'markdown', 'operator'])
   assert.equal(elements.find((e) => e.key === 'ourName')!.value, 'SEBASTIAN')
   // Our location is checked against the Sprint's own list as it is typed.
   const codes = ((elements.find((e) => e.key === 'ourLocation') as { suggestions?: { code: string }[] }).suggestions ?? []).map((s) => s.code)
@@ -67,8 +67,8 @@ test("the setup seeds our name from the profile", async () => {
 })
 
 test("the operation shows the exchange we send", async () => {
-  const decorated = (await contest.runHook("ref:ssb-sprint", "decorateRef", { ref: configured.refs![0 as never] })) as { name: string; label: string }
-  assert.deepEqual([decorated.label, decorated.name], ['SSB Sprint', 'SEB NY'])
+  const decorated = (await contest.runHook("ref:ssb-sprint", "decorateRef", { ref: configured.refs![0 as never] })) as { name: string; shortLabel: string }
+  assert.deepEqual([decorated.shortLabel, decorated.name], ['SSB Sprint', 'SEB NY'])
   const title = (await contest.runHook("ref:ssb-sprint", "suggestOperationTitle", { ref: configured.refs![0 as never], operation: configured })) as { for: string; subtitle: string }
   assert.deepEqual(title, { for: 'SSB Sprint', subtitle: 'SEB in NY' })
 })
@@ -209,4 +209,51 @@ test("the ref states the rules for its entry: no spotting assistance but for a c
   assert.equal("assistance" in (await decorate({ operator: "CHECKLOG", assistance: false })), false)
   // Self-spotting is the operator's call in the Sprint.
   assert.equal("selfSpotting" in (await decorate({ operator: "SINGLE-OP" })), false)
+})
+
+test("an operation keeps the running it was set up for, month and year, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await contest.runHook("ref:ssb-sprint", "decorateRef", { ref: { type: "ssb-sprint", ...ref } })) as { label: string; shortLabel: string; year: number; month: number }
+  const past = await decorate({ year: 2025, month: 11 })
+  assert.equal(past.label, "SSB Sprint November 2025")
+  assert.equal(past.shortLabel, "SSB Sprint")
+  assert.deepEqual([past.year, past.month], [2025, 11])
+  // One saved before runnings were stored is not given a guess: its setup
+  // form offers the running its log says.
+  const legacy = await decorate({ label: "SSB Sprint" })
+  assert.equal(legacy.label, "SSB Sprint")
+  assert.equal(legacy.year, undefined)
+})
+
+test("an activity is for the running its operation's log begins nearest", async () => {
+  const runningOf = async (startAtMillisMin: number) => {
+    const operation = { uuid: "op", startAtMillisMin }
+    const [suggestion] = (await contest.runHook("activity", "suggest", { operation })) as Suggestion[]
+    const controls = (await contest.runHook("activity", "operationControls", { operation })) as Control[]
+    const elements = controls[0].input.form!.elements
+    return {
+      label: suggestion.label,
+      form: [elements.find((e) => e.key === "year")?.value, elements.find((e) => e.key === "month")?.value],
+    }
+  }
+  // A listed running, logged on its evening.
+  assert.deepEqual(await runningOf(Date.UTC(2026, 10, 1, 1)), { label: "SSB Sprint November 2026", form: [2026, 11] })
+  // A season this release does not list is its log's own month.
+  assert.deepEqual(await runningOf(Date.UTC(2025, 9, 26, 1)), { label: "SSB Sprint October 2025", form: [2025, 10] })
+})
+
+test("an operation set up well ahead of a listed season is that season's", async (t) => {
+  // Fall 2026 is more than two months back; Spring 2027 is listed, 75 days ahead.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 5) })
+  const [suggestion] = (await contest.runHook("activity", "suggest", { operation: { uuid: "op" } })) as Suggestion[]
+  assert.equal(suggestion.label, "SSB Sprint March 2027")
+})
+
+test("an operation set up ahead of a season not listed yet is not given a listed one months away", async (t) => {
+  // The list ends with March 2027; Fall 2027 is set up in October.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 9, 1) })
+  const [suggestion] = (await contest.runHook("activity", "suggest", { operation: { uuid: "op" } })) as Suggestion[]
+  assert.equal(suggestion.label, "SSB Sprint 2027")
+  assert.equal(suggestion.month, undefined)
+  assert.equal(suggestion.name.includes(" • "), false)
 })

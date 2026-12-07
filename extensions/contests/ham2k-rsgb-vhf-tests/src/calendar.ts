@@ -13,8 +13,7 @@
 //   [ONE_OFF_DATES], copied from the published calendar
 //   (https://www.rsgbcc.org/cgi-bin/readcal.pl?year=YYYY). That table needs a
 //   new year added each autumn, once the RSGB publishes it; until then an
-//   event past its last listed date simply shows no date, rather than a
-//   stale one.
+//   event in a year not listed shows no date, rather than a stale one.
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -103,4 +102,30 @@ export function nextStartDate(key: string, nowMillis: number): string | undefine
     return fmtUtcDate(stillCurrent(thisYear, nowMillis) ? thisYear : nthWeekday(year + 1, month, weekday, nth))
   }
   return (ONE_OFF_DATES[key] ?? []).find((date) => stillCurrent(Date.parse(date), nowMillis))
+}
+
+/// Whether [key]'s dates come from a rule, and so are known for every year,
+/// rather than from the calendar's list.
+export function isComputed(key: string): boolean {
+  return MONTHLY_KEY.test(key)
+}
+
+/// When [key]'s running in [year] starts, 0000 UTC on its day, or undefined
+/// for a year the calendar does not date it in: a one-off event is known only
+/// in the years its dates are listed for.
+export function startIn(key: string, year: number): number | undefined {
+  const monthly = MONTHLY_KEY.exec(key)
+  if (monthly) {
+    const { weekday, nth } = MONTHLY_RULES[monthly[1]]
+    return nthWeekday(year, MONTHS.indexOf(monthly[2]), weekday, nth)
+  }
+  const date = (ONE_OFF_DATES[key] ?? []).find((candidate) => candidate.startsWith(`${year}-`))
+  return date ? Date.parse(date) : undefined
+}
+
+/// `2026-11-03` — the UTC day [key]'s running in [year] starts, or undefined
+/// for a year the calendar does not date it in.
+export function dateIn(key: string, year: number): string | undefined {
+  const start = startIn(key, year)
+  return start === undefined ? undefined : fmtUtcDate(start)
 }

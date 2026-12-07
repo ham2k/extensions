@@ -50,13 +50,18 @@ export function nextRunningYear(nowMillis: number, mode: SSMode): number {
   return endOfContest(year, mode) < nowMillis - GRACE_DAYS * DAY ? year + 1 : year
 }
 
-/// `2026-11-07` — the Saturday the next running of [mode] starts. Written out
+/// `2026-11-07` — the Saturday [year]'s running of [mode] starts. Written out
 /// rather than localized, the same form the QSO parties use: these are the
 /// sponsor's UTC dates, and an operator checks them against the rules.
-export function nextContestDate(nowMillis: number, mode: SSMode): string {
-  const at = new Date(contestSaturday(nextRunningYear(nowMillis, mode), mode))
+export function contestDate(year: number, mode: SSMode): string {
+  const at = new Date(contestSaturday(year, mode))
   const pad = (value: number) => `${value}`.padStart(2, '0')
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`
+}
+
+/// `2026-11-07` — the Saturday the next running of [mode] starts.
+export function nextContestDate(nowMillis: number, mode: SSMode): string {
+  return contestDate(nextRunningYear(nowMillis, mode), mode)
 }
 
 /// Days until the next running of [mode], negative while it is on.

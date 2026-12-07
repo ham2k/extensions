@@ -14,6 +14,7 @@ import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloClub, cabrilloOperators, clubField } from "@ham2k/lib-contest-station"
+import { knownYear, runningForOperation, yearField, yearly } from "@ham2k/lib-event-year"
 import { adifForExport, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
   ActivitySuggestion,
@@ -33,7 +34,7 @@ import type {
 } from "@ham2k/extension-sdk"
 
 import { tFor } from "./i18n.ts"
-import { nextContestDate, relevanceFor } from "./schedule.ts"
+import { contestDate, relevanceFor, startOfContest } from "./schedule.ts"
 import { contestTitle, scoringHook, weAreWve } from "./scorer.ts"
 import { TYPE } from "./type.ts"
 import { ALL_SECTIONS } from "./sections.ts"
@@ -43,6 +44,15 @@ import { ENTRY_CLASSES, cabrilloCategories, contestRules } from "./entry.ts"
 import { keyerSets } from "./keyer.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// The year [operation] runs the contest in: the running its log begins
+/// nearest, or for an empty log the one nearest today. Stored on the ref,
+/// never re-derived from today, which would move a past operation's label to
+/// the next running whenever its setup was saved.
+async function yearFor(operation: Record<string, JSONValue> | undefined, ctx: HookContext): Promise<number> {
+  const running = await runningForOperation(operation, ctx, yearly(startOfContest))
+  return running?.year ?? new Date().getUTCFullYear()
+}
 
 /// What a search has to contain to offer the contest. Matched as "does the
 /// alias contain what was typed", so "arrl" or "160" finds it.
@@ -138,14 +148,18 @@ const ActivityHook = {
     if (term && !ALIASES.some((alias) => alias.includes(term))) return []
 
     const now = Date.now()
+    // The running this operation is for, kept on the ref so that its label
+    // never follows the calendar to a later year.
+    const year = await yearFor(operation, ctx)
     return [{
       type: TYPE,
       // A suggestion is persisted VERBATIM and never runs through
       // `decorateRef`, so everything the operation row reads has to be here,
       // and the labels must match what `decorateRef` composes.
       program: 'Contest',
-      name: `${t('activityDescription')} • ${nextContestDate(now)}`,
-      label: contestTitle(),
+      year,
+      name: `${t('activityDescription')} • ${contestDate(year)}`,
+      label: `${contestTitle()} ${year}`,
       shortLabel: contestTitle(),
       relevance: relevanceFor(now),
       // What setup would seed, so a contest added from the search and never
@@ -173,6 +187,9 @@ const ActivityHook = {
           form: {
             title: t('setupLabel'),
             elements: [
+              // Which year's running, from the log: how an operation stored
+              // without a year, or with the wrong one, is put right.
+              yearField(ctx, await yearFor(args.operation, ctx), refOfType(args.operation, TYPE)?.year),
               {
                 type: 'field',
                 fieldType: 'radio',
@@ -319,7 +336,12 @@ const RefHandler = {
     const r = ref as Record<string, JSONValue>
     const configured = str(r.stationType)
     const sent = configured === 'dx' ? t('sendsReportOnly') : asTyped(r.section)
-    const decorated = { ...ref, program: 'Contest', label: contestTitle(), shortLabel: contestTitle(), name: sent || t('notConfigured') }
+    // The operation's own year, never today's running: this runs again on
+    // every setup saved. A ref that names none stays without one, rather than
+    // storing a guess that would then read as the operator's answer; its setup
+    // form offers the year its log says.
+    const year = knownYear(r)
+    const decorated = { ...ref, year, program: 'Contest', label: year ? `${contestTitle()} ${year}` : contestTitle(), shortLabel: contestTitle(), name: sent || t('notConfigured') }
     return withRules(decorated, contestRules(r.entry))
   },
 

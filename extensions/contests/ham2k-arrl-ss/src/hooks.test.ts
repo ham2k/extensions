@@ -10,7 +10,7 @@ import { fixtureOperation, loadExtension } from "./sdkGapTesting.ts"
 
 const contest = await loadExtension(() => import("./index.ts"), { hostCalls: { getSettings: () => ({ operatorSection: 'eny' }) } })
 
-type Suggestion = { mode?: string; name: string; label: string; shortLabel: string; relevance: number }
+type Suggestion = { mode?: string; year?: number; name: string; label: string; shortLabel: string; relevance: number }
 type Control = { key: string; label?: string; input: Record<string, unknown> & { form?: { elements: { type?: string; key?: string; value?: unknown }[] } } }
 
 const configured = fixtureOperation({
@@ -30,11 +30,12 @@ test("the activity search offers both weekends, the nearest first, dated and lab
   // A label that differs from decorateRef's would change the moment the
   // operation is edited.
   for (const s of suggestions) {
-    const decorated = (await contest.runHook("ref:arrl-ss", "decorateRef", { ref: { type: "arrl-ss", mode: s.mode } })) as Suggestion
+    const decorated = (await contest.runHook("ref:arrl-ss", "decorateRef", { ref: { type: "arrl-ss", mode: s.mode, year: s.year } })) as Suggestion
     assert.equal(s.label, decorated.label)
     assert.equal(s.shortLabel, decorated.shortLabel)
   }
-  assert.deepEqual(suggestions.map((s) => s.label), ["ARRL SS CW", "ARRL SS Phone"])
+  assert.deepEqual(suggestions.map((s) => s.label), ["ARRL SS CW 2026", "ARRL SS Phone 2026"])
+  assert.deepEqual(suggestions.map((s) => s.shortLabel), ["ARRL SS CW", "ARRL SS Phone"])
 })
 
 test("an operation already running the contest is offered nothing, and unrelated searches find nothing", async () => {
@@ -46,12 +47,13 @@ test("the setup seeds our section from the profile", async () => {
   const controls = (await contest.runHook("activity", "operationControls", { operation: fixtureOperation() })) as Control[]
   const elements = controls[0].input.form!.elements
   // The rules line, one note per verdict, sits between the exchange and the rest of the entry.
-  assert.deepEqual(elements.map((e) => e.key ?? e.type), ['mode', 'entry', 'check', 'section', 'markdown', 'markdown', 'club'])
+  assert.deepEqual(elements.map((e) => e.key ?? e.type), ['mode', 'year', 'entry', 'check', 'section', 'markdown', 'markdown', 'club'])
   assert.equal(elements.find((e) => e.key === 'section')!.value, 'ENY')
 })
 
 test("the operation shows the exchange we send", async () => {
   const decorated = (await contest.runHook("ref:arrl-ss", "decorateRef", { ref: configured.refs![0 as never] })) as { name: string; label: string }
+  // Set up before years were stored, it names none rather than a guess.
   assert.equal(decorated.label, 'ARRL SS CW')
   assert.equal(decorated.name, 'A 79 CT')
   const title = (await contest.runHook("ref:arrl-ss", "suggestOperationTitle", { ref: { type: 'arrl-ss', mode: 'SSB', entry: 'MULTI-HIGH', check: '31', section: 'ENY' }, operation: configured })) as { for: string; subtitle: string }
@@ -233,4 +235,34 @@ test("editing a contact that holds a copy of ours clears it", async () => {
   })
   // Left alone, the row would keep showing 123 after the serial became 124.
   assert.deepEqual(patch, { their: { exchange: '43 M 31 IL', state: 'IL', arrlSection: 'IL' }, our: { exchange: '' } })
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 9, 20) })
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await contest.runHook("ref:arrl-ss", "decorateRef", { ref: { type: "arrl-ss", mode: "CW", ...ref } })) as { label: string; year?: number }
+  assert.deepEqual(await decorate({ year: 2025 }).then((d) => [d.label, d.year]), ["ARRL SS CW 2025", 2025])
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  assert.deepEqual(await decorate({ label: "ARRL SS CW" }).then((d) => [d.label, d.year]), ["ARRL SS CW", undefined])
+  // A mode the form no longer offers keeps its name rather than reading as
+  // not set up.
+  assert.equal((await decorate({ mode: "RTTY", year: 2024 })).label, "ARRL SS RTTY 2024")
+})
+
+test("an activity is for the running its operation's log begins nearest", async () => {
+  const suggest = async (operation: Record<string, unknown>) =>
+    (await contest.runHook("activity", "suggest", { operation })) as { mode: string; year: number; label: string; name: string }[]
+  // Logged on the 2025 CW weekend and set up afterwards: 2025's, both modes.
+  const [cw, phone] = await suggest({ uuid: "op", startAtMillisMin: Date.UTC(2025, 10, 1, 22) })
+  assert.equal(cw.year, 2025)
+  assert.equal(cw.label, "ARRL SS CW 2025")
+  assert.match(cw.name, / • 2025-11-01$/)
+  assert.equal(phone.year, 2025)
+
+  const controls = (await contest.runHook("activity", "operationControls", {
+    operation: { uuid: "op", startAtMillisMin: Date.UTC(2025, 10, 15, 22), refs: [{ type: "arrl-ss", mode: "SSB" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  const year = controls[0].input.form.elements.find((element) => element.key === "year")
+  assert.equal(year?.value, 2025)
 })

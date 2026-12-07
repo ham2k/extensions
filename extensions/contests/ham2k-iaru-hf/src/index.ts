@@ -16,6 +16,7 @@ import { exportTypeDefinition } from "@ham2k/extension-sdk"
 import { qsonToCabrillo } from "@ham2k/lib-qson-cabrillo"
 import { rulesNotes, withRules } from "@ham2k/lib-contest-rules"
 import { cabrilloClub, cabrilloOperators, clubField } from "@ham2k/lib-contest-station"
+import { knownYear, runningForOperation, yearField, yearly } from "@ham2k/lib-event-year"
 import { needsGuess, stampedExchange } from "@ham2k/lib-contest-exchange"
 import { adifForExport, contestScorer, defineExtension, exportFilename, host, startMillisOf } from "@ham2k/extension-sdk"
 import type {
@@ -35,11 +36,20 @@ import type {
 import { TYPE, suggestedExchange } from "./exchange.ts"
 import { tFor } from "./i18n.ts"
 import { cabrilloLocation, normalizeSection } from "./location.ts"
-import { nextContestDate, relevanceFor } from "./schedule.ts"
+import { contestDate, relevanceFor, startOfContest } from "./schedule.ts"
 import { EXCHANGE_PATTERN, IARUHFScorer, contestTitle, ourExchange } from "./scorer.ts"
 import { OPERATOR_CLASSES, OVERLAY_CLASSES, POWER_CLASSES, cabrilloCategories, contestRules, transmitterColumns } from "./entry.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
+
+/// The year [operation] runs the contest in: the running its log begins
+/// nearest, or for an empty log the one nearest today. Stored on the ref,
+/// never re-derived from today, which would move a past operation's label to
+/// the next running whenever its setup was saved.
+async function yearFor(operation: Record<string, JSONValue> | undefined, ctx: HookContext): Promise<number> {
+  const running = await runningForOperation(operation, ctx, yearly(startOfContest))
+  return running?.year ?? new Date().getUTCFullYear()
+}
 
 /// What a search has to contain to offer this contest. Matched as "does the
 /// alias contain what was typed", so "iaru" or "championship" finds it.
@@ -115,6 +125,9 @@ const ActivityHook = {
     if (term && !ALIASES.some((alias) => alias.includes(term))) return []
 
     const now = Date.now()
+    // The running this operation is for, kept on the ref so that its label
+    // never follows the calendar to a later year.
+    const year = await yearFor(operation, ctx)
     return [
       withRules({
         type: TYPE,
@@ -124,8 +137,9 @@ const ActivityHook = {
         // entry.
         program: 'Contest',
         // The same `description • date` line the QSO parties show.
-        name: `${t('activityDescription')} • ${nextContestDate(now)}`,
-        label: 'IARU HF',
+        name: `${t('activityDescription')} • ${contestDate(year)}`,
+        year,
+        label: `IARU HF ${year}`,
         shortLabel: 'IARU HF',
         relevance: relevanceFor(now),
       }, contestRules(undefined)),
@@ -133,7 +147,7 @@ const ActivityHook = {
   },
 
   async operationControls(
-    _args: { operation: Record<string, JSONValue> },
+    args: { operation: Record<string, JSONValue> },
     ctx: HookContext,
   ): Promise<LoggingControlDescriptor[]> {
     const t = tFor(ctx)
@@ -165,6 +179,9 @@ const ActivityHook = {
                   { value: 'Phone', label: t('modePhone') },
                 ],
               },
+              // Which year's running, from the log: how an operation stored
+              // without a year, or with the wrong one, is put right.
+              yearField(ctx, await yearFor(args.operation, ctx), refOfType(args.operation, TYPE)?.year),
               {
                 type: 'field',
                 fieldType: 'radio',
@@ -319,15 +336,21 @@ const RefHandler = {
     const restriction = str((ref as Record<string, JSONValue>).modeRestriction)
     // "Mixed" is the default and adding it to every label is noise; a
     // restriction is what's worth seeing at a glance.
-    const label = ['IARU HF', restriction && restriction !== 'Mixed' ? restriction : undefined]
+    const shortLabel = ['IARU HF', restriction && restriction !== 'Mixed' ? restriction : undefined]
       .filter(Boolean)
       .join(' ')
+    // The operation's own year, never today's running: this runs again on
+    // every setup saved. A ref that names none stays without one, rather than
+    // storing a guess that would then read as the operator's answer; its setup
+    // form offers the year its log says.
+    const year = knownYear(ref as Record<string, JSONValue>)
     const sent = ourExchange({}, ref as Record<string, JSONValue>)
     return withRules({
       ...ref,
+      year,
       program: 'Contest',
-      label: label || tFor(ctx)('unconfigured'),
-      shortLabel: label || tFor(ctx)('unconfigured'),
+      label: year ? `${shortLabel} ${year}` : shortLabel,
+      shortLabel,
       name: sent || tFor(ctx)('notConfigured'),
     }, contestRules((ref as Record<string, JSONValue>).operator))
   },

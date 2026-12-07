@@ -12,17 +12,18 @@ import { fixtureOperation, loadExtension } from "./sdkGapTesting.ts"
 
 const contest = await loadExtension(() => import("./index.ts"))
 
-type Suggestion = { mode?: string; name: string; label: string; shortLabel: string; relevance: number }
+type Suggestion = { mode?: string; year?: number; name: string; label: string; shortLabel: string; relevance: number }
 
 test("the activity search offers the one contest, dated and labelled as the operation will show them", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 9, 19) })
   const suggestions = (await contest.runHook("activity", "suggest", { searchTerm: "iaru" })) as Suggestion[]
   assert.equal(suggestions.length, 1)
-  assert.equal(suggestions[0].name.split(" • ")[1], "2027-07-10")
+  // In October the running nearest is the July just past, not next year's.
+  assert.equal(suggestions[0].name.split(" • ")[1], "2026-07-11")
 
   // A label that differs from decorateRef's would change the moment the
   // operation is edited — and a new setup is a Mixed entry.
-  const decorated = (await contest.runHook("ref:iaru-hf", "decorateRef", { ref: { type: "iaru-hf", modeRestriction: "Mixed" } })) as Suggestion
+  const decorated = (await contest.runHook("ref:iaru-hf", "decorateRef", { ref: { type: "iaru-hf", modeRestriction: "Mixed", year: suggestions[0].year } })) as Suggestion
   assert.equal(suggestions[0].label, decorated.label)
   assert.equal(suggestions[0].shortLabel, decorated.shortLabel)
 })
@@ -64,4 +65,32 @@ test("the setup form's rules line follows the operator class", async () => {
   const shownFor = (op: string) => notes.filter((el) => el.visibleWhen?.equals.includes(op)).map((el) => el.text)
   assert.deepEqual(shownFor("MULTI-TWO"), ["🔴 Assistance: OFF, 🔴 Self-spotting: OFF"])
   assert.deepEqual(shownFor("SINGLE-OP-UNLIMITED"), ["🟢 Assistance: ON, 🔴 Self-spotting: OFF"])
+})
+
+test("an operation keeps the year it was set up for, whenever its setup is saved again", async () => {
+  const decorate = async (ref: Record<string, unknown>) =>
+    (await contest.runHook("ref:iaru-hf", "decorateRef", { ref: { type: "iaru-hf", ...ref } })) as { label: string; shortLabel: string; year?: number }
+  const past = await decorate({ year: 2025 })
+  assert.equal(past.label, "IARU HF 2025")
+  assert.equal(past.shortLabel, "IARU HF")
+  assert.equal(past.year, 2025)
+  // One saved before years were stored, with none in its label, is not given
+  // a guess: its setup form offers the year its log says.
+  const legacy = await decorate({ label: "IARU HF" })
+  assert.equal(legacy.label, "IARU HF")
+  assert.equal(legacy.year, undefined)
+})
+
+test("an activity is for the running its operation's log begins nearest", async () => {
+  const operation = { uuid: "op", startAtMillisMin: Date.UTC(2025, 6, 12, 15) }
+  const [suggestion] = (await contest.runHook("activity", "suggest", { searchTerm: "", operation })) as { year: number; label: string; name: string }[]
+  assert.equal(suggestion.year, 2025)
+  assert.equal(suggestion.label, "IARU HF 2025")
+  assert.match(suggestion.name, / • 2025-07-12$/)
+
+  const controls = (await contest.runHook("activity", "operationControls", {
+    operation: { ...operation, refs: [{ type: "iaru-hf" }] },
+  })) as { input: { form: { elements: { key?: string; value?: unknown }[] } } }[]
+  const year = controls[0].input.form.elements.find((element) => element.key === "year")
+  assert.equal(year?.value, 2025)
 })

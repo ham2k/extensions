@@ -13,6 +13,7 @@ import type {
 } from "@ham2k/extension-sdk"
 
 import { withRules } from "@ham2k/lib-contest-rules"
+import { knownYear } from "@ham2k/lib-event-year"
 
 import { ourLocationText, partyRules, str } from "./entry.ts"
 import { COUNTY_LINE_SEPARATOR, nameForLocation, splitLocations } from "./location.ts"
@@ -35,15 +36,22 @@ export function qsoPartyRefHandler(params: QsoPartyParams): RefHandlerHook {
 
     async decorateRef({ ref }: { ref: Ref }, _ctx: HookContext): Promise<Ref> {
       const location = str((ref as Record<string, unknown>).location).toUpperCase()
+      // The operation's own year, never the party's current dates: this runs
+      // again on every setup saved, long after the dates have moved on. A ref
+      // that names none stays without one, rather than storing a guess that
+      // would then read as the operator's answer; its setup form offers the
+      // year its log says.
+      const year = knownYear(ref as Record<string, unknown>)
       return withRules({
         ...ref,
+        year,
         program: 'Contest',
-        label: partyLabel(party),
+        label: partyLabel(party, year),
         shortLabel: location ? `${party.short}: ${location}` : party.short,
         // `name` is the activity row's subtitle, and BOTH paths that create this
         // ref have to agree on it — `suggest` writes the ref verbatim without
         // ever calling this hook.
-        name: partySubtitle(party),
+        name: partySubtitle(party, year),
       }, partyRules(party, (ref as Record<string, unknown>).operator as JSONValue))
     },
 
