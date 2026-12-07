@@ -126,22 +126,26 @@ export function festiveLook(brightness: "light" | "dark" = "light"): Look {
 }
 
 /// The app's own colors, and no decorations.
+///
+/// Every mark is in `accent`, never `primary`: the app's primary is a fill
+/// for its own ink, and in dark mode it is too dark to read on the surface
+/// or on a card.
 export function appLook(c: PanelColors): Look {
   return {
     festive: false,
     background: [c.surface, c.surface],
     card: c.surfaceContainer,
-    cardWorked: mix(c.surfaceContainer, c.primary, 0.14),
+    cardWorked: mix(c.surfaceContainer, c.accent, 0.14),
     ink: c.onSurface,
     muted: c.onSurfaceVariant,
     heading: c.onSurface,
-    green: c.primary,
+    green: c.accent,
     red: c.accent,
-    gold: c.primary,
+    gold: c.accent,
     outline: c.outlineVariant,
     snow: c.surface,
     wire: c.outline,
-    bulbs: [c.primary],
+    bulbs: [c.accent],
   }
 }
 

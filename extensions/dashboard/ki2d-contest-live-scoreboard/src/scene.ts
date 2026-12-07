@@ -143,9 +143,11 @@ export function fitColumns(columns: Column[], width: number): Column[] {
 const svg = (width: number, height: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${body}</svg>`
 
-/// [ownRowBand] draws the operator's row on a deeper band of the primary
+/// [ownRowBand] draws the operator's row on a deeper band of the accent
 /// color with its text in the ink, rather than on a light tint with its text
-/// in the primary color.
+/// in the accent color. The accent, never `primary`: the app's primary is a
+/// fill for its own ink, and in dark mode it is too dark to read on the
+/// surface.
 export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c: PanelColors, ownRowBand = false): PanelScene {
   const { width, height } = env
   const { body, label } = env.typography
@@ -268,13 +270,13 @@ export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c:
   shown.rows.forEach((row, index) => {
     const top = y + index * rowHeight
     const mine = index === shown.at
-    if (mine) art += `<rect x="${PAD - 4}" y="${top}" width="${inner + 8}" height="${rowHeight}" rx="4" fill="${c.primary}" fill-opacity="${ownRowBand ? OWN_ROW_BAND : 0.16}"/>`
+    if (mine) art += `<rect x="${PAD - 4}" y="${top}" width="${inner + 8}" height="${rowHeight}" rx="4" fill="${c.accent}" fill-opacity="${ownRowBand ? OWN_ROW_BAND : 0.16}"/>`
     else if (index % 2 === 1) art += `<rect x="${PAD - 4}" y="${top}" width="${inner + 8}" height="${rowHeight}" fill="${c.surfaceContainer}" fill-opacity="0.5"/>`
     columns.forEach((each, at) => {
       // A score the station has not updated lately is greyed, as on the
-      // board; the operator's own row is in the theme's primary color, or on a band of it.
+      // board; the operator's own row is in the theme's accent color, or on a band of it.
       const stale = !row.fresh && (each.key === "score" || each.key === "last")
-      const color = mine ? (ownRowBand ? c.onSurface : c.primary) : stale || each.key === "rank" ? c.onSurfaceVariant : c.onSurface
+      const color = mine ? (ownRowBand ? c.onSurface : c.accent) : stale || each.key === "rank" ? c.onSurfaceVariant : c.onSurface
       const cellText = each.key === "call" ? row.label : each.cell(row)
       text(`r${index}-${each.key}`, xs[at], top + (rowHeight - bodyLine) / 2, each.width, bodyLine, cellText, each.key === "call" ? mono : body, {
         color,

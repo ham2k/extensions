@@ -1,6 +1,6 @@
 {
   "name": "@ham2k/ext-ki2d-12-days",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Ham2K Logger extension: the 12 Days of Christmas special event, as a chasing checklist",
   "author": "Sebastian Delmont <sd@ham2k.com>",

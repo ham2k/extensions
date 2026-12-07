@@ -38,11 +38,17 @@ test("a narrow pane drops the multipliers first, then Last, then QSO", () => {
   assert.deepEqual(heads(120), ["#", "Call", "Score"])
 })
 
-test("the operator's row is bold in the primary color, or on a deeper band of it where that is close to the ink", () => {
+test("the operator's row is bold in the accent color, or on a deeper band of it where that is close to the ink", () => {
   const content = { title: "CQ WW CW", category: "SO-ALL HP CW", view: view(4), columns, status }
-  const tinted = texts(content, 400, 320, FALLBACK_COLORS)
+  // The app's dark scheme: a primary that is a fill, at 2.7:1 on the surface,
+  // and an accent that reads there. A row drawn in the primary is the
+  // operator's own place on the board, the hardest one to read.
+  const app = { ...FALLBACK_COLORS, surface: "#191c1e", primary: "#006783", accent: "#00b4e6" }
+  const tinted = texts(content, 400, 320, app)
   const mine = tinted.find((layer) => layer.id === "r4-call")!
-  assert.equal(mine.text?.color, FALLBACK_COLORS.primary)
+  assert.equal(mine.text?.color, app.accent)
+  const table = scoreboardScene(content, { ...FALLBACK_ENVIRONMENT, width: 400, height: 320 }, app).layers.find((layer) => layer.id === "table")?.svg ?? ""
+  assert.match(table, new RegExp(`rx="4" fill="${app.accent}"`), "and its tint is the accent's")
   assert.equal(mine.text?.fontWeight, 700)
   assert.equal(tinted.find((layer) => layer.id === "r3-score")?.text?.color, FALLBACK_COLORS.onSurface)
 
@@ -52,7 +58,7 @@ test("the operator's row is bold in the primary color, or on a deeper band of it
   const teal = themeColors("teal", FALLBACK_COLORS)
   const opacityOf = (ownRowBand: boolean) => {
     const svg = scoreboardScene(content, { ...FALLBACK_ENVIRONMENT, width: 400, height: 320 }, teal, ownRowBand).layers.find((layer) => layer.id === "table")?.svg ?? ""
-    return Number(svg.match(new RegExp(`rx="4" fill="${teal.primary}" fill-opacity="([0-9.]+)"`))?.[1])
+    return Number(svg.match(new RegExp(`rx="4" fill="${teal.accent}" fill-opacity="([0-9.]+)"`))?.[1])
   }
   const banded = texts(content, 400, 320, teal, true)
   assert.equal(banded.find((layer) => layer.id === "r4-call")?.text?.color, teal.onSurface)

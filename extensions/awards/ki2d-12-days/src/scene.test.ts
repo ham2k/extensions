@@ -110,6 +110,17 @@ test("the festive look twinkles and lets it snow; the app's colors do neither", 
   assert.equal(mix("#000000", "#ffffff", 0.5), "#808080")
 })
 
+test("in the app's colors every mark is the accent, which reads on a card where the primary does not", () => {
+  // The app's dark scheme: its primary is a fill, 1.6:1 on a card. A check
+  // drawn in it is a worked gift that looks unworked.
+  const app = { ...FALLBACK_COLORS, surface: "#191c1e", surfaceContainer: "#40484c", primary: "#006783", accent: "#00b4e6" }
+  const scene = giftsScene(content, FALLBACK_ENVIRONMENT, appLook(app))
+  assert.equal(scene.layers.find((layer) => layer.id === "W2A-check")?.icon?.color, app.accent)
+  assert.equal(scene.layers.find((layer) => layer.id === "W2A-detail")?.text?.color, app.accent)
+  assert.equal(scene.layers.find((layer) => layer.id === "award")?.text?.color, app.accent)
+  assert.ok(!JSON.stringify(scene).includes(app.primary), "nothing is drawn in the primary")
+})
+
 test("a backdrop picture replaces the drawn background and its snow, with plates under the heading and cards", () => {
   const picture = "data:image/webp;base64,AAAA"
   const scene = giftsScene(content, FALLBACK_ENVIRONMENT, { ...FESTIVE, backdrop: picture })
