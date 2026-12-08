@@ -94,21 +94,6 @@ function holderFor(side: Record<string, JSONValue>, place?: string): string | un
 /// app hands it to `holdersFor` from the goal's setting.
 export const QTH_GRID = "qthGrid"
 
-/// The program's settings and what reaches `holdersFor` from them: extension
-/// API 33, in SDK 1.33.1. Declared here until the SDK these extensions build
-/// on carries them.
-interface ChasingSetting {
-  key: string
-  label: string
-  kind: "grid"
-  required?: boolean
-}
-type WasProgram = ChasingProgram & {
-  settings: ChasingSetting[]
-  translations: Record<string, { settingLabels: Record<string, string> }>
-}
-type HoldersForArgs = Parameters<ChasingHook["holdersFor"]>[0] & { settings?: Record<string, JSONValue> }
-
 function storedCode(side: Record<string, JSONValue>): number | undefined {
   return typeof side.dxccCode === "number" ? side.dxccCode : undefined
 }
@@ -189,7 +174,7 @@ function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: Pick<HookContex
   }
 }
 
-const program: WasProgram = {
+const program: ChasingProgram = {
   label: "WAS",
   refLabel: "State",
   icon: "map",
@@ -215,7 +200,7 @@ export const wasProgram: ChasingHook = {
   // wherever the station is, and the app judges spots against it too. The
   // contacts logged with no place, under the bare call, count for it: most
   // were made from home, by an old log or a Chasing view with no location.
-  holdersFor: ({ station, settings }: HoldersForArgs) => {
+  holdersFor: ({ station, settings }) => {
     const qth = grid4Of({ grid: settings?.[QTH_GRID] ?? null })
     const holder = holderFor(station, qth)
     const placeless = qth ? holderFor({ call: station.call }) : undefined
