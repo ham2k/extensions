@@ -4,15 +4,17 @@
 // ARRL's Worked All States as a chasing program (the app's
 // docs/design/claims.md): every contact with a US state claims it for Mixed,
 // on its band, and in its mode, for the station call worked from one place.
+// The operator's QTH grid, set on the program's goal, is the place whose
+// checklist they chase.
 
 import { parseCallsign } from "@ham2k/lib-callsigns"
 import { fmtInteger } from "@ham2k/lib-format-tools"
 import { locationToGrid4 } from "@ham2k/lib-geo-tools"
 import { ADIF_MODES_AND_SUBMODES, superModeForMode } from "@ham2k/lib-operation-data"
 import { entityForCall } from "@ham2k/extension-sdk"
-import type { ChasingHook, ClaimSlot, ClaimsTally, HookContext, JSONValue, QsoClaim } from "@ham2k/extension-sdk"
+import type { ChasingHook, ChasingProgram, ClaimSlot, ClaimsTally, HookContext, JSONValue, QsoClaim } from "@ham2k/extension-sdk"
 
-import { tFor } from "./i18n.ts"
+import { catalogs, tFor } from "./i18n.ts"
 
 /// The credits key is the program's key, which is the extension's.
 export const PROGRAM_KEY = "ham2k-was"
@@ -78,14 +80,34 @@ function grid4Of(side: Record<string, JSONValue>): string | undefined {
 /// ARRL counts contacts made within 50 miles of one place: a 4-character
 /// grid stands in for that place. KI2D and KI2D/P share a checklist from
 /// one square and keep their own from two; a side that says nothing about
-/// where it was claims under the bare call.
-function holderFor(side: Record<string, JSONValue>): string | undefined {
+/// where it was claims under the bare call. `place` puts the side in
+/// another square than its own.
+function holderFor(side: Record<string, JSONValue>, place?: string): string | undefined {
   const call = str(side.call)?.toUpperCase()
   if (!call) return undefined
   const base = parseCallsign(call).baseCall || call
-  const grid = grid4Of(side)
+  const grid = place ?? grid4Of(side)
   return grid ? `${base}@${grid}` : base
 }
+
+/// The operator's QTH grid, the square whose checklist they chase, as the
+/// app hands it to `holdersFor` from the goal's setting.
+export const QTH_GRID = "qthGrid"
+
+/// The program's settings and what reaches `holdersFor` from them: extension
+/// API 33, in SDK 1.33.1. Declared here until the SDK these extensions build
+/// on carries them.
+interface ChasingSetting {
+  key: string
+  label: string
+  kind: "grid"
+  required?: boolean
+}
+type WasProgram = ChasingProgram & {
+  settings: ChasingSetting[]
+  translations: Record<string, { settingLabels: Record<string, string> }>
+}
+type HoldersForArgs = Parameters<ChasingHook["holdersFor"]>[0] & { settings?: Record<string, JSONValue> }
 
 function storedCode(side: Record<string, JSONValue>): number | undefined {
   return typeof side.dxccCode === "number" ? side.dxccCode : undefined
@@ -167,14 +189,37 @@ function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: Pick<HookContex
   }
 }
 
+const program: WasProgram = {
+  label: "WAS",
+  refLabel: "State",
+  icon: "map",
+  color: "#1f5fa8",
+  version: 1,
+  editions: "lifetime",
+  supersedes: ["newState"],
+  // Without it the app shows the checklist of wherever the operator is
+  // chasing from: with no location set there, the bare call's, which holds
+  // only the contacts logged without one.
+  settings: [{ key: QTH_GRID, label: catalogs.en.qthGrid, kind: "grid", required: true }],
+  translations: Object.fromEntries(
+    Object.entries(catalogs).flatMap(([locale, catalog]) => (locale === "en" ? [] : [[locale, { settingLabels: { [QTH_GRID]: catalog.qthGrid } }]])),
+  ),
+}
+
 export const wasProgram: ChasingHook = {
-  program: { label: "WAS", refLabel: "State", icon: "map", color: "#1f5fa8", version: 1, editions: "lifetime", supersedes: ["newState"] },
+  program,
   // A contact without a uuid has no key to answer under, and is left out.
   claimsForQsos: ({ qsos }) =>
     Object.fromEntries(qsos.filter((qso) => typeof qso.uuid === "string" && qso.uuid).map((qso) => [qso.uuid as string, claimsForQso(qso)])),
-  holdersFor: ({ station }) => {
-    const holder = holderFor(station)
-    return holder ? [holder] : []
+  // The QTH grid, when the operator set one, is the checklist they chase
+  // wherever the station is, and the app judges spots against it too. The
+  // contacts logged with no place, under the bare call, count for it: most
+  // were made from home, by an old log or a Chasing view with no location.
+  holdersFor: ({ station, settings }: HoldersForArgs) => {
+    const qth = grid4Of({ grid: settings?.[QTH_GRID] ?? null })
+    const holder = holderFor(station, qth)
+    const placeless = qth ? holderFor({ call: station.call }) : undefined
+    return holder ? [holder, ...(placeless && placeless !== holder ? [placeless] : [])] : []
   },
   summarizeClaims,
 }

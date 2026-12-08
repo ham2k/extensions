@@ -53,6 +53,23 @@ test("holdersFor names the station's checklist the same way its contacts do", as
   assert.deepEqual(await wasProgram.holdersFor({ station: { call: "" } }, ctx), [])
 })
 
+// The operator chases the states worked from home: portable in another
+// square, or chasing with no location at all, it is still home's checklist,
+// with the contacts logged with no place beside it.
+test("holdersFor keeps the QTH grid's checklist, wherever the station is", async () => {
+  const holdersFor = wasProgram.holdersFor as (args: { station: Record<string, JSONValue> & { call: string }; settings?: Record<string, JSONValue> }, c: typeof ctx) => string[]
+  assert.deepEqual(holdersFor({ station: { call: "KI2D/P", grid: "FN31pr" }, settings: { qthGrid: "FN21ab" } }, ctx), ["KI2D@FN21", "KI2D"])
+  assert.deepEqual(holdersFor({ station: { call: "KI2D" }, settings: { qthGrid: "fn21" } }, ctx), ["KI2D@FN21", "KI2D"])
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31" }, settings: { qthGrid: "bogus" } }, ctx), ["KI2D@FN31"], "a grid that makes no square")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31" }, settings: {} }, ctx), ["KI2D@FN31"])
+})
+
+test("the program asks for the QTH grid, and says so in Spanish", () => {
+  const program = wasProgram.program as typeof wasProgram.program & { settings: unknown; translations: unknown }
+  assert.deepEqual(program.settings, [{ key: "qthGrid", label: "QTH Grid", kind: "grid", required: true }])
+  assert.deepEqual(program.translations, { es: { settingLabels: { qthGrid: "Cuadrícula del QTH" } } })
+})
+
 // A lookup's state is where the station usually is; one operating away from
 // home is somewhere else, so the spot reads "probably new".
 test("a state from the lookup is a guess, one the contact records is not", () => {

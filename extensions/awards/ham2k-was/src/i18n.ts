@@ -13,3 +13,7 @@ import es from "./i18n/es.json" with { type: "json" }
 /// Translator for this extension's strings, cached per locale — `ctx.locale`
 /// only changes when the app's locale setting does.
 export const tFor = createCachedTranslator({ en: { translation: en }, es: { translation: es } })
+
+/// The catalogs themselves, for strings the app reads as data rather than
+/// asking for: the program's setting labels.
+export const catalogs: Record<string, Record<string, string>> = { en, es }

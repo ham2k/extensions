@@ -2,5 +2,6 @@
   "oneState": "1 estado",
   "manyStates": "{{formatted}} estados",
   "oneConfirmed": "1 confirmado",
-  "manyConfirmed": "{{formatted}} confirmados"
+  "manyConfirmed": "{{formatted}} confirmados",
+  "qthGrid": "Cuadrícula del QTH"
 }
