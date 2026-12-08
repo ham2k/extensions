@@ -9,7 +9,7 @@
 
 import { parseCallsign } from "@ham2k/lib-callsigns"
 import { fmtInteger } from "@ham2k/lib-format-tools"
-import { locationToGrid4 } from "@ham2k/lib-geo-tools"
+import { distanceOnEarth, gridToLocation, locationToGrid4 } from "@ham2k/lib-geo-tools"
 import { ADIF_MODES_AND_SUBMODES, superModeForMode } from "@ham2k/lib-operation-data"
 import { entityForCall } from "@ham2k/extension-sdk"
 import type { ChasingHook, ChasingProgram, ClaimSlot, ClaimsTally, HookContext, JSONValue, QsoClaim } from "@ham2k/extension-sdk"
@@ -94,6 +94,64 @@ function holderFor(side: Record<string, JSONValue>, place?: string): string | un
 /// app hands it to `holdersFor` from the goal's setting.
 export const QTH_GRID = "qthGrid"
 
+/// How far from the QTH a contact still counts for it, by ARRL's rules.
+export const MAX_MILES_FROM_QTH = 50
+
+/// Half a grid square's height and width, in degrees, by its length.
+const GRID_HALF_SIZE: Record<number, [number, number]> = { 4: [1 / 2, 1], 6: [1 / 48, 1 / 24], 8: [1 / 480, 1 / 240] }
+
+type Span = [number, number]
+
+/// Where a side could be: its coordinate, else anywhere in its grid square,
+/// read to the most characters that make one (a 6-character square is a
+/// few miles across, a 4-character one about 70 by 100), as spans of
+/// latitude and longitude. A coordinate out of range, or one a writer
+/// leaves when it has no fix (exactly 0,0, or south of -89°, where QRZ's
+/// placeholder squares sit), falls back to the grid.
+function placeOf(side: Record<string, JSONValue>): { lat: Span; lon: Span } | undefined {
+  const lat = num(side.lat)
+  const lon = num(side.lon)
+  const placeholder = lat === 0 && lon === 0
+  if (lat != null && lon != null && !placeholder && lat >= -89 && lat <= 90 && Math.abs(lon) <= 180) {
+    return { lat: [lat, lat], lon: [lon, lon] }
+  }
+  const grid = str(side.grid)?.toUpperCase()
+  if (!grid || !/^[A-R]{2}[0-9]{2}/.test(grid)) return undefined
+  for (const length of [8, 6, 4]) {
+    if (grid.length < length) continue
+    try {
+      const [midLat, midLon] = gridToLocation(grid.slice(0, length))
+      const [halfLat, halfLon] = GRID_HALF_SIZE[length]
+      return { lat: [midLat - halfLat, midLat + halfLat], lon: [midLon - halfLon, midLon + halfLon] }
+    } catch {
+      // Not a grid this long: try a shorter one.
+    }
+  }
+  return undefined
+}
+
+/// The closest pair of values in two spans: the same one where they overlap.
+function closest([lowA, highA]: Span, [lowB, highB]: Span): Span {
+  if (highA < lowB) return [highA, lowB]
+  if (highB < lowA) return [lowA, highB]
+  const shared = Math.max(lowA, lowB)
+  return [shared, shared]
+}
+
+/// Whether a station is surely farther from the QTH grid than a contact
+/// made from it could count for: even the nearest points of the two places
+/// are, so a station anywhere in the QTH's own square is home. A station
+/// that says nothing about where it is, is taken to be home.
+function awayFromQth(station: Record<string, JSONValue>, qthGrid: string): boolean {
+  const here = placeOf(station)
+  const home = placeOf({ grid: qthGrid })
+  if (!here || !home) return false
+  const [hereLat, homeLat] = closest(here.lat, home.lat)
+  const [hereLon, homeLon] = closest(here.lon, home.lon)
+  const miles = distanceOnEarth({ lat: hereLat, lon: hereLon }, { lat: homeLat, lon: homeLon }, { units: "miles" })
+  return miles != null && miles > MAX_MILES_FROM_QTH
+}
+
 function storedCode(side: Record<string, JSONValue>): number | undefined {
   return typeof side.dxccCode === "number" ? side.dxccCode : undefined
 }
@@ -166,7 +224,7 @@ function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: Pick<HookContex
   return {
     states: {
       key: "states",
-      icon: "map",
+      icon: "star",
       label: count === 1 ? t("oneState") : t("manyStates", { formatted: fmtInteger(count) }),
       summary: confirmed === 1 ? t("oneConfirmed") : t("manyConfirmed", { formatted: fmtInteger(confirmed) }),
       total: count,
@@ -177,7 +235,7 @@ function summarizeClaims({ slots }: { slots: ClaimSlot[] }, ctx: Pick<HookContex
 const program: ChasingProgram = {
   label: "WAS",
   refLabel: "State",
-  icon: "map",
+  icon: "star",
   color: "#1f5fa8",
   version: 1,
   editions: "lifetime",
@@ -200,8 +258,12 @@ export const wasProgram: ChasingHook = {
   // wherever the station is, and the app judges spots against it too. The
   // contacts logged with no place, under the bare call, count for it: most
   // were made from home, by an old log or a Chasing view with no location.
+  // A station more than 50 miles from it chases nothing, since no contact
+  // made there counts for home: no spot or call is marked new.
   holdersFor: ({ station, settings }) => {
-    const qth = grid4Of({ grid: settings?.[QTH_GRID] ?? null })
+    const qthGrid = str(settings?.[QTH_GRID])
+    const qth = grid4Of({ grid: qthGrid ?? null })
+    if (qth && qthGrid && awayFromQth(station, qthGrid)) return []
     const holder = holderFor(station, qth)
     const placeless = qth ? holderFor({ call: station.call }) : undefined
     return holder ? [holder, ...(placeless && placeless !== holder ? [placeless] : [])] : []

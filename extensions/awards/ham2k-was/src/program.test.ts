@@ -53,15 +53,44 @@ test("holdersFor names the station's checklist the same way its contacts do", as
   assert.deepEqual(await wasProgram.holdersFor({ station: { call: "" } }, ctx), [])
 })
 
+const holdersFor = (args: Parameters<typeof wasProgram.holdersFor>[0], c: typeof ctx) => wasProgram.holdersFor(args, c) as string[]
+
 // The operator chases the states worked from home: portable in another
-// square, or chasing with no location at all, it is still home's checklist,
-// with the contacts logged with no place beside it.
+// square nearby, or chasing with no location at all, it is still home's
+// checklist, with the contacts logged with no place beside it.
 test("holdersFor keeps the QTH grid's checklist, wherever the station is", async () => {
-  const holdersFor = (args: Parameters<typeof wasProgram.holdersFor>[0], c: typeof ctx) => wasProgram.holdersFor(args, c) as string[]
-  assert.deepEqual(holdersFor({ station: { call: "KI2D/P", grid: "FN31pr" }, settings: { qthGrid: "FN21ab" } }, ctx), ["KI2D@FN21", "KI2D"])
+  assert.deepEqual(holdersFor({ station: { call: "KI2D/P", grid: "FN31ar" }, settings: { qthGrid: "FN21wr" } }, ctx), ["KI2D@FN21", "KI2D"])
   assert.deepEqual(holdersFor({ station: { call: "KI2D" }, settings: { qthGrid: "fn21" } }, ctx), ["KI2D@FN21", "KI2D"])
   assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31" }, settings: { qthGrid: "bogus" } }, ctx), ["KI2D@FN31"], "a grid that makes no square")
   assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31" }, settings: {} }, ctx), ["KI2D@FN31"])
+})
+
+// ARRL counts no contact made more than 50 miles from the QTH, so a station
+// that far away has nothing to chase: no spot or call is marked new.
+test("holdersFor names no checklist more than 50 miles from the QTH grid", async () => {
+  const settings = { qthGrid: "FN21wr" }
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31pr" }, settings }, ctx), [], "about 75 miles")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", lat: 41.73, lon: -73.0 }, settings }, ctx), [], "a coordinate")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", lat: 41.73, lon: -73.5 }, settings }, ctx), ["KI2D@FN21", "KI2D"], "about 30 miles")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN31pr" }, settings: { qthGrid: "FN31" } }, ctx), ["KI2D@FN31", "KI2D"], "inside a 4-character QTH")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "nonsense" }, settings }, ctx), ["KI2D@FN21", "KI2D"], "a station with no place is home")
+})
+
+// A 4-character grid is about 70 by 100 miles: a station in its corner is
+// 60 miles from its middle, and still home.
+test("holdersFor measures a 4-character grid from its nearest point", async () => {
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN20xa" }, settings: { qthGrid: "FN20" } }, ctx), ["KI2D@FN20", "KI2D"], "a corner of a 4-character QTH")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN20" }, settings: { qthGrid: "FN20xa" } }, ctx), ["KI2D@FN20", "KI2D"], "a 4-character station grid")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", lat: 26.05, lon: -80.1 }, settings: { qthGrid: "EL96" } }, ctx), ["KI2D@EL96", "KI2D"], "a coordinate in a 4-character QTH")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN42" }, settings: { qthGrid: "FN20" } }, ctx), [], "two squares away")
+})
+
+// A writer with no fix leaves 0,0 beside the grid it does know.
+test("holdersFor reads the grid past a placeholder or impossible place", async () => {
+  const settings = { qthGrid: "FN20xa" }
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN20xa", lat: 0, lon: 0 }, settings }, ctx), ["KI2D@FN20", "KI2D"], "0,0")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "FN20xa", lat: 200, lon: 10 }, settings }, ctx), ["KI2D@FN20", "KI2D"], "out of range")
+  assert.deepEqual(holdersFor({ station: { call: "KI2D", grid: "SS00" }, settings }, ctx), ["KI2D@FN20", "KI2D"], "a field past R")
 })
 
 test("the program asks for the QTH grid, and says so in Spanish", () => {
