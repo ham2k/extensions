@@ -54,3 +54,30 @@ test("keeps a SIG_INFO that is not a well-formed park", async () => {
   // it imports, decorates as invalid, and can be corrected.
   assert.deepEqual(await refsFor({ sig: "POTA", sig_info: "not a park" }), [{ type: "pota", ref: "NOT A PARK" }])
 })
+
+// POTA credits an activation at a park across several states to the state
+// named after `@`. Written on MY_SIG_INFO as well as MY_POTA_REF, since the
+// operator's park-fields choice decides which of the two pota.app reads.
+test("an activated park across several states names the state picked", async () => {
+  const fields = (await pota.runHook("adifFields", "fieldsForOneQSO", {
+    qso: {},
+    operation: {
+      refs: [
+        { type: "potaActivation", ref: "US-4556", location: "US-NY,US-PA", locationChoices: ["NY", "PA"], state: "NY" },
+        { type: "potaActivation", ref: "US-0001", location: "US-ME", state: "ME" },
+      ],
+    },
+  })) as { name: string; value: string }[]
+  const value = (name: string) => fields.find((f) => f.name === name)?.value
+  assert.equal(value("MY_POTA_REF"), "US-4556@US-NY,US-0001")
+  assert.equal(value("MY_SIG_INFO"), "US-4556@US-NY")
+})
+
+test("an activated park across several states with no state picked writes the bare code", async () => {
+  // A guess would credit the activation to a state the operator never claimed.
+  const fields = (await pota.runHook("adifFields", "fieldsForOneQSO", {
+    qso: {},
+    operation: { refs: [{ type: "potaActivation", ref: "US-4556", location: "US-NY,US-PA", locationChoices: ["NY", "PA"] }] },
+  })) as { name: string; value: string }[]
+  assert.equal(fields.find((f) => f.name === "MY_POTA_REF")?.value, "US-4556")
+})

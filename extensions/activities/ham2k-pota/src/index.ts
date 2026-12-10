@@ -72,11 +72,35 @@ function spansSeveralAreas(locationDesc: string | undefined): boolean {
 /// it lies in, where states matter, so a contact with the park is placed in
 /// that state rather than at the callbook's home address. The key is always
 /// present, as `largeArea` is, so a re-decoration clears a stale state — a
-/// park across several states, or no park at all, carries none. Typed apart
-/// from `Ref` until the SDK this builds against declares the field.
-function refState(reference: string, locationDesc: string | undefined): { state?: string } {
-  const state = stateOfPark(reference, locationDesc)
-  return { state }
+/// park across several states, or no park at all, carries none.
+///
+/// An ACTIVATED park across several areas, in any country, lists them in
+/// `locationChoices` (extension API 34) so the app asks the activator which one
+/// they are in, and keeps the [picked] answer while it is still one of them:
+/// a re-decoration that dropped it would lose what the operator said. POTA
+/// credits such an activation to the area named after `@` in MY_POTA_REF
+/// (`activatedParkCode`). Typed apart from `Ref` until the SDK this builds
+/// against declares the fields.
+function refState(reference: string, locationDesc: string | undefined, { activation, picked }: { activation: boolean; picked?: string }): { state?: string; locationChoices?: string[] } {
+  const choices = activation ? [...new Set(areasOf(locationDesc).map((area) => area.split('-')[1]).filter((code) => code))] : []
+  if (choices.length > 1) return { state: picked && choices.includes(picked) ? picked : undefined, locationChoices: choices }
+  return { state: stateOfPark(reference, locationDesc), locationChoices: undefined }
+}
+
+/// The `{country}-{state}` areas of a park's `locationDesc`.
+function areasOf(locationDesc: string | undefined): string[] {
+  return (locationDesc ?? '').split(',').map((a) => a.trim()).filter((a) => a)
+}
+
+/// An activated park's code as POTA's uploader reads it: `US-4556@US-NY`
+/// for one across several areas whose activator said which they were in, so
+/// the activation counts for that state; the bare code otherwise.
+export function activatedParkCode(ref: Ref): string {
+  const choices = Array.isArray(ref.locationChoices) ? ref.locationChoices : []
+  const state = typeof ref.state === 'string' ? ref.state : undefined
+  if (!state || choices.length < 2 || !choices.includes(state)) return ref.ref!
+  const area = areasOf(typeof ref.location === 'string' ? ref.location : undefined).find((a) => a.split('-')[1] === state)
+  return `${ref.ref}@${area ?? `${ref.ref!.split('-')[0]}-${state}`}`
 }
 
 // Nearby suggestions use a ~150km bounding box (dbLookupSelectByLocation is a
@@ -209,7 +233,7 @@ const RefHandler = {
       location: undefined,
       retired: undefined,
       largeArea: undefined,
-      ...refState(reference, undefined),
+      ...refState(reference, undefined, { activation: ref.type === ACTIVATION_TYPE }),
     })
 
     if (!REFERENCE_REGEX.test(reference)) return undecorated(t('invalidReference'))
@@ -225,7 +249,7 @@ const RefHandler = {
       lat: park.lat,
       lon: park.lon,
       location: park.locationDesc,
-      ...refState(reference, park.locationDesc),
+      ...refState(reference, park.locationDesc, { activation: ref.type === ACTIVATION_TYPE, picked: typeof ref.state === 'string' ? ref.state : undefined }),
       program: 'POTA',
       label: `POTA ${reference}: ${park.name}`,
       shortLabel: `POTA ${reference}`,
@@ -364,7 +388,7 @@ const ActivityHook = {
         lon: row.lon,
         location: data.locationDesc,
         largeArea: spansSeveralAreas(data.locationDesc),
-        ...refState(row.key, data.locationDesc),
+        ...refState(row.key, data.locationDesc, { activation: true }),
         program: 'POTA',
         label: `POTA ${row.key}: ${row.name ?? ''}`,
         shortLabel: `POTA ${row.key}`,
@@ -429,7 +453,7 @@ const ActivityHook = {
         lon: resolved?.lon,
         location: resolved?.locationDesc,
         largeArea: spansSeveralAreas(resolved?.locationDesc),
-        ...refState(typedSearch, resolved?.locationDesc),
+        ...refState(typedSearch, resolved?.locationDesc, { activation: true }),
         program: 'POTA',
         label: `POTA ${typedSearch}: ${name}`,
         shortLabel: `POTA ${typedSearch}`,
@@ -523,7 +547,7 @@ async function lookupCall(
 /// area sits in a single state: the area's second, post-`-` part.
 function stateOfPark(reference: string, locationDesc: string | undefined): string | undefined {
   const country = reference.split('-')[0]
-  const areas = (locationDesc ?? '').split(',').map((a) => a.trim()).filter((a) => a)
+  const areas = areasOf(locationDesc)
   if (!COUNTRIES_WHERE_STATES_MATTER.has(country) || areas.length !== 1) return undefined
   return areas[0].split('-')[1] || undefined
 }
@@ -551,9 +575,9 @@ const AdifFieldsHook = {
     if (activationRefs.length > 0) {
       if (sig) {
         fields.push({ name: 'MY_SIG', value: 'POTA' })
-        fields.push({ name: 'MY_SIG_INFO', value: activationRefs[0].ref! })
+        fields.push({ name: 'MY_SIG_INFO', value: activatedParkCode(activationRefs[0]) })
       }
-      fields.push({ name: 'MY_POTA_REF', value: activationRefs.map((r) => r.ref).join(',') })
+      fields.push({ name: 'MY_POTA_REF', value: activationRefs.map(activatedParkCode).join(',') })
     }
     return fields
   },

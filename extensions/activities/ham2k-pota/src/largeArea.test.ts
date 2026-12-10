@@ -61,12 +61,13 @@ test("a park named exactly in the search carries the mark", async () => {
 
 // A contact with a park is placed in the park's state, over the callbook's
 // home address — the state an export writes and state awards count. A park
-// across several states names none: claiming one would put a trail contact
-// in whichever state happened to be listed first.
+// across several states names none on its own: claiming one would put a trail
+// contact in whichever state happened to be listed first.
 test("a park in one state carries that state on its ref; one across several, and a re-decorated one, carry none", async () => {
   assert.equal((await decorate({ ref: "US-0001" })).state, "ME")
   assert.equal((await decorate({ ref: "US-4567" })).state, undefined)
-  assert.equal((await decorate({ ref: "US-4567", state: "ME" })).state, undefined)
+  // NY is not on the trail's list, so it is a leftover rather than a pick.
+  assert.equal((await decorate({ ref: "US-4567", state: "NY" })).state, undefined)
   assert.equal((await decorate({ ref: "US-9999", state: "ME" })).state, undefined)
 
   const suggestions = (await extension.runHook("activity", "suggest", { location: { lat: 40, lon: -75 } })) as Record<string, unknown>[]
@@ -100,4 +101,25 @@ test("the large-area answer still holds the location against a callbook on an ap
   })) as Record<string, unknown>[]
   assert.equal(answer.location, "US-4567: Appalachian National Scenic Trail")
   assert.equal(typeof answer.locAccuracy, "number")
+})
+
+// An activator at a park across several states says which one they are in,
+// and the app stores the answer in `state`. The traps: the choices missing on
+// one of the two paths a park arrives by, so some activations are never
+// asked; a re-decoration clearing the answer; and a hunted park offering
+// choices nobody is there to answer.
+test("an activated park across several states offers them, and keeps the one picked", async () => {
+  assert.deepEqual((await decorate({ ref: "US-4567" })).locationChoices, ["GA", "NC", "TN", "VA", "ME"])
+  assert.equal((await decorate({ ref: "US-4567", state: "VA" })).state, "VA")
+  assert.equal((await decorate({ ref: "US-0001" })).locationChoices, undefined)
+  // Re-decorated as a park in one state, the trail's choices go with it.
+  assert.equal((await decorate({ ref: "US-0001", locationChoices: ["GA", "NC"], state: "GA" })).locationChoices, undefined)
+
+  const suggestions = (await extension.runHook("activity", "suggest", { location: { lat: 40, lon: -75 } })) as Record<string, unknown>[]
+  assert.deepEqual(suggestions.find((s) => s.ref === "US-4567")?.locationChoices, ["GA", "NC", "TN", "VA", "ME"])
+  const typed = (await extension.runHook("activity", "suggest", { location: { lat: 40, lon: -75 }, searchTerm: "US-4567" })) as Record<string, unknown>[]
+  assert.deepEqual(typed.find((s) => s.ref === "US-4567")?.locationChoices, ["GA", "NC", "TN", "VA", "ME"])
+
+  const hunted = (await extension.runHook("ref:pota", "decorateRef", { ref: { type: "pota", ref: "US-4567" } })) as Record<string, unknown>
+  assert.equal(hunted.locationChoices, undefined)
 })
