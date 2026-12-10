@@ -45,6 +45,24 @@ test("a subscriber record's station details land on the result", async () => {
   assert.equal(result.url, "https://www.arrl.org/w1aw")
 })
 
+// A station's mailing address can be in another entity than the station:
+// logged as the address's country, a Puerto Rico contact goes to QRZ.com
+// Logbook as United States with a PR state, which it refuses, and an Alaska
+// one never confirms.
+test("the country is the station's DXCC entity, not its mailing address's", async () => {
+  answer = record("<country>United States</country><land>Puerto Rico</land>")
+  const result = await lookup("KP4QVQ")
+  assert.equal(result.country, "Puerto Rico")
+})
+
+// A free account's answer carries `country` and no `land`: read for `land`
+// alone, every free operator's lookups lose the country.
+test("a free account's answer keeps its country", async () => {
+  answer = record("<country>Australia</country>")
+  const result = await lookup("VK1AO")
+  assert.equal(result.country, "Australia")
+})
+
 // The zones are numbers on the guess, as the ADIF importer writes them; a
 // string "5" would fail the QSO's type normalization and be dropped.
 test("the zones arrive as numbers", async () => {

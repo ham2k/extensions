@@ -259,7 +259,10 @@ async function lookupCall(
       state,
       postal: tag(xml, 'zip'),
       county: tag(xml, 'county'),
-      country: tag(xml, 'country'),
+      // `land`, the DXCC entity, before `country`, the mailing address's: a
+      // KP4 station with a US address is in Puerto Rico. A free account's
+      // answer has no `land`, and keeps the only country it has.
+      country: tag(xml, 'land') ?? tag(xml, 'country'),
       grid: tag(xml, 'grid'),
       lat,
       lon,
