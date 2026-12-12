@@ -55,6 +55,14 @@ test("the country is the station's DXCC entity, not its mailing address's", asyn
   assert.equal(result.country, "Puerto Rico")
 })
 
+// The entity a stateside KL7 holder is in, which their callsign gets wrong:
+// without the number the contact exports as Alaska beside a Texas state.
+test("a subscriber's answer names the station's DXCC entity by number", async () => {
+  answer = record("<country>United States</country><land>United States</land><dxcc>291</dxcc>")
+  const result = await lookup("KL7XYZ")
+  assert.strictEqual(result.dxccCode, 291)
+})
+
 // A free account's answer carries `country` and no `land`: read for `land`
 // alone, every free operator's lookups lose the country.
 test("a free account's answer keeps its country", async () => {

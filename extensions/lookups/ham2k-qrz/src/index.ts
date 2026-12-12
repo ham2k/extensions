@@ -263,6 +263,10 @@ async function lookupCall(
       // KP4 station with a US address is in Puerto Rico. A free account's
       // answer has no `land`, and keeps the only country it has.
       country: tag(xml, 'land') ?? tag(xml, 'country'),
+      // The entity's DXCC number, for the same reason: a KL7 call held by a
+      // station living in Texas is in the United States, which its callsign
+      // cannot say. Only a subscriber's answer has it.
+      dxccCode: numberTag(xml, 'dxcc'),
       grid: tag(xml, 'grid'),
       lat,
       lon,
