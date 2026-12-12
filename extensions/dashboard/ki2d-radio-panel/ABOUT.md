@@ -6,7 +6,9 @@ Run your radio from beside your log: its frequency, meters and scope, live, and 
 - **Mode, power and filter** controls.
 - **Signal, power and SWR meters.**
 - **The antenna tuner**, where your radio has one.
-- **Panadapter and waterfall** from the radio's scope, with the band's edges and where CW, data and phone start. Click or scroll to tune, drag the picture to pan, drag the scale to zoom.
+- **Panadapter and waterfall** from the radio's scope, with the band's edges and where CW, data and phone start. Click or scroll to tune, drag the picture to pan, drag the scale to zoom. The spectrum takes your theme's primary, secondary or tertiary color, and the waterfall follows your theme, or the classic, gray or heat colors.
+
+The panel draws in your theme's colors, light or dark.
 
 ## Before you go
 

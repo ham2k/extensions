@@ -5,13 +5,14 @@ import assert from "node:assert/strict"
 import type { BandAnnotation, HeldBandAnnotation, PanelSceneSpectrumLayer } from "@ham2k/extension-sdk"
 import { annotationsFor } from "../../../spots/ham2k-band-plan/src/plan.ts"
 import { planLayers, type PlanDetail } from "./band-plan.ts"
+import { instrumentColors, scopePalette } from "./palette.ts"
 import { spotMarks, type ScopeSpot } from "./spots.ts"
 
 /** As the host hands them over: each on its band, its importance set, with its source. */
 const held = (band: string, said: BandAnnotation[], source = "band-plan"): HeldBandAnnotation[] =>
   said.map((a) => ({ ...a, band, importance: a.importance ?? "primary", source }))
 const plan = (band: string, station = "N0CALL") => held(band, annotationsFor(band, station))
-const layout = { hzPerPx: 250, top: "spectrum", rows: 2, window: [13900000, 14450000] as [number, number], most: 64, height: 200 }
+const layout = { hzPerPx: 250, top: "spectrum", rows: 2, window: [13900000, 14450000] as [number, number], most: 64, height: 200, palette: scopePalette(instrumentColors) }
 /** The US plan with no license levels: they get a test of their own. */
 const unlicensed = (band: string) => plan(band, "K1AA").filter((a) => !(a.type === "plan" && a.importance === "secondary"))
 const drawn = (detail: PlanDetail, annotations = unlicensed("20m")) => planLayers(annotations, detail, layout)
@@ -116,7 +117,7 @@ test("only what falls near the radio is drawn, and never more than the plan's sh
     isSelf: false,
     fresh: false,
   }))
-  const { layers } = spotMarks(spots, { hzPerPx: 1, lanes: 1, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot", layers: 30 })
+  const { layers } = spotMarks(spots, { hzPerPx: 1, lanes: 1, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot", layers: 30, palette: layout.palette })
   assert.equal(layers.length, 30)
 })
 

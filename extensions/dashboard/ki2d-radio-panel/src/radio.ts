@@ -3,16 +3,16 @@
 import type { JSONValue, PanelHook, PanelRadioState, PanelRadioSet, PanelRadioResult, PanelRadioSpectrumSet, PanelEnvironment, PanelSceneSpectrumLayer, SvgScene, SvgSceneLayer } from '@ham2k/extension-sdk'
 import { entityForCall, regionAndCountryForDxccCode } from '@ham2k/extension-sdk'
 import { bandForFrequency } from '@ham2k/lib-operation-data'
-import { bandEdges, bandPlan, planLayers, type Where } from './band-plan.ts'
+import { bandEdges, bandPlan, planLayers, type PlanInk, type Where } from './band-plan.ts'
 type RadioHost = {
   setRadioConnection?(args: { id: string; selection?: string; connected: boolean }): Promise<PanelRadioResult>; listRadios?(): Promise<PanelRadioState[]>
   readRadio(id?: string): Promise<PanelRadioState | null>; setRadio(args: PanelRadioSet): Promise<PanelRadioResult>; setRadioSpectrum?(args: PanelRadioSpectrumSet): Promise<PanelRadioResult>
   kvGet?(key: string): Promise<JSONValue | null>; kvSet?(key: string, value: JSONValue): Promise<void>
 }
 const en = {
-  connect: 'Connect', disconnect: 'Disconnect', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', theme: 'Theme', light: 'Light', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge',
+  connect: 'Connect', disconnect: 'Disconnect', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge',
   display: 'Display', both: 'Panadapter and waterfall', panOnly: 'Panadapter only', waterfallOnly: 'Waterfall only', off: 'Off',
-  colors: 'Waterfall colors', teal: 'Teal', classic: 'Classic', gray: 'Gray', heat: 'Heat', tune: 'Tune frequency', panadapter: 'Panadapter', tuner: 'Antenna tuner', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'TUNING', tuneFailed: 'ATU FAIL', tuneFailedShort: 'FAIL', startTune: 'Start a tune', tuneButton: 'TUNE', tuneShort: 'T',
+  traceColors: 'Spectrum colors', primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary', colors: 'Waterfall colors', theme: 'Theme', classic: 'Classic', gray: 'Gray', heat: 'Heat', tune: 'Tune frequency', panadapter: 'Panadapter', tuner: 'Antenna tuner', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'TUNING', tuneFailed: 'ATU FAIL', tuneFailedShort: 'FAIL', startTune: 'Start a tune', tuneButton: 'TUNE', tuneShort: 'T',
   title: 'KI2D’s Radio Panel', description: 'Live CAT readout, meters and panadapter',
   none: 'Select a local radio in Station Configuration', disconnected: 'Disconnected', connecting: 'Connecting',
   connected: 'Connected', stale: 'No current radio data', error: 'Radio error', disconnecting: 'Disconnecting',
@@ -21,9 +21,9 @@ const en = {
   rejected: 'Radio is not connected or its readings are stale.', awaiting: 'Awaiting radio confirmation', unconfirmed: 'Radio has not confirmed the requested tune',
 }
 const es: typeof en = {
-  connect: 'Conectar', disconnect: 'Desconectar', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', theme: 'Tema', light: 'Claro', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro',
+  connect: 'Conectar', disconnect: 'Desconectar', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro',
   display: 'Pantalla', both: 'Panorámico y cascada', panOnly: 'Solo panorámico', waterfallOnly: 'Solo cascada', off: 'Apagada',
-  colors: 'Colores de la cascada', teal: 'Verde azulado', classic: 'Clásicos', gray: 'Grises', heat: 'Calor', tune: 'Sintonizar frecuencia', panadapter: 'Panorámico', tuner: 'Acoplador de antena', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'AFINANDO', tuneFailed: 'ATU FALLO', tuneFailedShort: 'FALLO', startTune: 'Iniciar el afinado', tuneButton: 'AFINAR', tuneShort: 'T',
+  traceColors: 'Colores del espectro', primary: 'Primario', secondary: 'Secundario', tertiary: 'Terciario', colors: 'Colores de la cascada', theme: 'Tema', classic: 'Clásicos', gray: 'Grises', heat: 'Calor', tune: 'Sintonizar frecuencia', panadapter: 'Panorámico', tuner: 'Acoplador de antena', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'AFINANDO', tuneFailed: 'ATU FALLO', tuneFailedShort: 'FALLO', startTune: 'Iniciar el afinado', tuneButton: 'AFINAR', tuneShort: 'T',
   title: 'Panel de radio de KI2D', description: 'Lecturas CAT, medidores y panorámico',
   none: 'Selecciona una radio local en Configuración de estación', disconnected: 'Desconectada', connecting: 'Conectando',
   connected: 'Conectada', stale: 'Sin datos actuales de la radio', error: 'Error de radio', disconnecting: 'Desconectando',
@@ -33,22 +33,17 @@ const es: typeof en = {
 }
 const words = (locale?: string) => locale?.startsWith('es') ? es : en
 const modes = ['LSB', 'USB', 'CW', 'AM', 'FM'] as const
-const themes = {
-  // The app's teal (#006783, hue 193°), lightened and muted.
-  light: { surface: '#a9c4cb', surfaceContainer: '#8faeb7', onSurface: '#000000', onSurfaceVariant: '#1f1f1f', accent: '#000000', primary: '#000000',
-    onPrimary: '#a9c4cb', secondary: '#000000', outline: '#40575e', outlineVariant: '#7f9ea7' },
-}
-type Theme = keyof typeof themes
 type MeterScale = 'dbm' | 's'
 /** The panafall's settings, as the panel's form stores them. */
-type Spectrum = { display: 'both' | 'pan' | 'waterfall' | 'off'; colors: 'teal' | 'classic' | 'gray' | 'heat' }
+type Spectrum = { display: 'both' | 'pan' | 'waterfall' | 'off'; trace: 'primary' | 'secondary' | 'tertiary'; colors: 'theme' | 'classic' | 'gray' | 'heat' }
 /** The waterfall's rows a second until the operator drags its level strip. */
 const defaultWaterfallRows = 4
 function spectrumConfig(config: Record<string, unknown>): Spectrum {
   const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T) => allowed.includes(value as T) ? value as T : fallback
   return {
     display: pick(config.display, ['both', 'pan', 'waterfall', 'off'] as const, 'both'),
-    colors: pick(config.colors, ['teal', 'classic', 'gray', 'heat'] as const, 'teal'),
+    trace: pick(config.trace, ['primary', 'secondary', 'tertiary'] as const, 'primary'),
+    colors: pick(config.colors, ['theme', 'classic', 'gray', 'heat'] as const, 'theme'),
   }
 }
 /** Each kind of mode keeps its own panadapter width, zoomed to by dragging the scale. */
@@ -59,16 +54,12 @@ const defaultPanWidths: Record<PanCategory, number> = { cw: 50000, phone: 75000,
 /** What the operator dragged on the panafall: the split between panadapter and waterfall, and the level strip's floor, range and rows a second. */
 type ScopeView = { split?: number; floor?: number; range?: number; rows?: number }
 /** How the operator has the face arranged, as opposed to what the radio reports. */
-type View = ScopeView & { longSwrHold?: boolean; radio?: string; spectrum?: Spectrum; panWidthHz?: number; theme?: Theme; meterScale?: MeterScale; where?: Where }
+type View = ScopeView & { longSwrHold?: boolean; radio?: string; spectrum?: Spectrum; panWidthHz?: number; meterScale?: MeterScale; where?: Where }
 /** Above this an SWR reads as a warning. */
 const swrWarning = 1.8
 const swrHoldMillis = 3000
 /** A bad match stays up longer, so it is not missed. */
 const swrHighHoldMillis = 10000, swrHigh = 2.0
-/** SWR reads in black — above the warning level, bright red — on a white glow that lifts it off the bars. */
-const swrColor = '#000000', swrWarningColor = '#ff1a1a', swrGlow = '#ffffff'
-/** What is on the air: the transmit bar, and the tuner's pill while it tunes. */
-const transmitRed = '#d04a34'
 
 /**
  * Each mode's usual receive passband, in Hz from the tuned frequency — shown, dimmed, for a radio that
@@ -125,11 +116,26 @@ const shortPort = (port: string | null) => !port ? '—' : port.replace(/^ANT(\d
 const passbandValues = ([low, high]: [number, number]) => ({ pbLow: low, pbHigh: high, pbCentre: Math.round((low + high) / 2), pbWidth: high - low })
 
 
-/** [a] and [b], `#rrggbb`, mixed [t] of the way to [b] — a translucent colour made opaque over its background. */
+/**
+ * [a] and [b], `#rrggbb` or `#aarrggbb`, mixed [t] of the way to [b] — a translucent colour made
+ * opaque over its background. Either's own alpha is left out.
+ */
 function mix(a: string, b: string, t: number) {
-  const channel = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)
+  const channel = (hex: string, i: number) => parseInt(hex.slice(-6).slice(i * 2, i * 2 + 2), 16)
   return '#' + [0, 1, 2].map(i => Math.round(channel(a, i) * (1 - t) + channel(b, i) * t).toString(16).padStart(2, '0')).join('')
 }
+/** [color], `#rrggbb` or `#aarrggbb`, at [opacity] of its own alpha, as the scene's `#aarrggbb`. */
+export function alpha(color: string, opacity: number) {
+  const own = color.length === 9 ? parseInt(color.slice(1, 3), 16) / 255 : 1
+  return '#' + Math.round(Math.min(1, Math.max(0, opacity * own)) * 255).toString(16).padStart(2, '0') + color.slice(-6)
+}
+/**
+ * The waterfall in the theme: from the panafall's background through its primary colour, the loudest
+ * toward its ink. The lowest two stay close to the background: the noise sits there, and a colour it
+ * reached would speckle the whole picture.
+ */
+const themeWaterfall = (c: PanelEnvironment['colors']) => [c.surfaceContainer, mix(c.surfaceContainer, c.primary, .12), mix(c.surfaceContainer, c.primary, .4),
+  mix(c.surfaceContainer, c.primary, .75), c.primary, mix(c.primary, c.onSurface, .5), c.onSurface]
 export function createRadioPanel(host: RadioHost): PanelHook {
   const placements = new Map<string, {
     id: string | null; selection?: string; requested?: number; mode?: string; sent?: number
@@ -178,14 +184,14 @@ export function createRadioPanel(host: RadioHost): PanelHook {
         { type: 'field', fieldType: 'select', key: 'radio', label: t.radio, value: 'auto', options: [
           { value: 'auto', label: t.automatic }, ...radios.filter(r => r.id).map(r => ({ value: r.id!, label: r.name ?? r.id! })),
         ] },
-        { type: 'field', fieldType: 'select', key: 'theme', label: t.theme, value: 'light', options: [
-          { value: 'light', label: t.light },
-        ] },
         { type: 'field', fieldType: 'select', key: 'display', label: t.display, value: 'both', options: [
           { value: 'both', label: t.both }, { value: 'pan', label: t.panOnly }, { value: 'waterfall', label: t.waterfallOnly }, { value: 'off', label: t.off },
         ] },
-        { type: 'field', fieldType: 'select', key: 'colors', label: t.colors, value: 'teal', options: [
-          { value: 'teal', label: t.teal }, { value: 'classic', label: t.classic }, { value: 'gray', label: t.gray }, { value: 'heat', label: t.heat },
+        { type: 'field', fieldType: 'select', key: 'trace', label: t.traceColors, value: 'primary', options: [
+          { value: 'primary', label: t.primary }, { value: 'secondary', label: t.secondary }, { value: 'tertiary', label: t.tertiary },
+        ] },
+        { type: 'field', fieldType: 'select', key: 'colors', label: t.colors, value: 'theme', options: [
+          { value: 'theme', label: t.theme }, { value: 'classic', label: t.classic }, { value: 'gray', label: t.gray }, { value: 'heat', label: t.heat },
         ] },
       ] } ]
     },
@@ -233,7 +239,6 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       const where = found.ituRegion != null || found.countryCode ? found : undefined
       return { kind: 'svgScene', title: r?.name?.trim() || t.title, scene: radioDocument(args.environment, r, p.requested, pending, {
         ...view(key), radio: selection, spectrum: spectrumConfig(args.config), panWidthHz, longSwrHold, where,
-        theme: typeof args.config.theme === 'string' && args.config.theme in themes ? args.config.theme as Theme : 'light',
       }) }
     },
     async onEvent(args, ctx) {
@@ -324,7 +329,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
 }
 
 export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, requestedHz?: number, pending = '', view: View = {}): SvgScene {
-  const t = words(e.locale), c = { ...e.colors, ...themes[view.theme ?? 'light'] }
+  const t = words(e.locale), c = e.colors
   const width = Math.max(1, Math.min(8192, e.width)), height = Math.max(1, Math.min(8192, e.height))
   const left = e.safeInsets.left, top = e.safeInsets.top, w = width - left - e.safeInsets.right, h = height - top - e.safeInsets.bottom
   const requested = (requestedHz ?? r?.frequencyHz ?? 0) / 1000
@@ -413,16 +418,16 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
       const atuLeft = !startable || roomy ? atuX : atuX + tuneWidth + pillGap, atuWidth = atuX + pillWidth - atuLeft
       if (startable) {
         const tuneX = roomy ? atuX - pillGap - pillWidth : atuX
-        pill('tune-pill', tuneX, atuY, tuning ? transmitRed : c.surfaceContainer, tuneWidth)
-        text('tune', roomy ? t.tuneButton : t.tuneShort, tuneX, atuY, tuneWidth, 'label', tuning ? '#ffffff' : c.onSurface, 'center')
+        pill('tune-pill', tuneX, atuY, tuning ? c.danger : c.surfaceContainer, tuneWidth)
+        text('tune', roomy ? t.tuneButton : t.tuneShort, tuneX, atuY, tuneWidth, 'label', tuning ? c.onDanger : c.onSurface, 'center')
         // Not again while one runs: the radio is already on the air with it.
         if (canTune && !tuning) scene.controls!.push({ id: 'tune-pill', label: t.startTune, kind: 'button', x: tuneX, y: atuY, width: tuneWidth, height: line, event: 'start-tune' })
       }
-      pill('atu-pill', atuLeft, atuY, tuning ? transmitRed : c.surfaceContainer, atuWidth)
+      pill('atu-pill', atuLeft, atuY, tuning ? c.danger : c.surfaceContainer, atuWidth)
       const atuLabel = roomy || !startable
         ? { inline: t.atu, bypassed: t.bypass, tuning: t.tuning, failed: t.tuneFailed }[tuner]
         : { inline: t.atu, bypassed: t.bypassShort, tuning: t.atu, failed: t.tuneFailedShort }[tuner]
-      text('atu', atuLabel, atuLeft, atuY, atuWidth, 'label', tuning ? '#ffffff' : tuner === 'bypassed' ? c.outline : c.onSurface, 'center')
+      text('atu', atuLabel, atuLeft, atuY, atuWidth, 'label', tuning ? c.onDanger : tuner === 'bypassed' ? c.outline : c.onSurface, 'center')
       // In line takes the tuner out; anything else puts it back — on a Flex, by tuning.
       if (canTune) scene.controls!.push({ id: 'atu-pill', label: t.tuner, kind: 'button', x: atuLeft, y: atuY, width: atuWidth, height: line,
         event: tuner === 'inline' ? 'tuner-bypass' : 'tuner-inline' })
@@ -450,16 +455,16 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   const passbandHeight = 38
   function passbandBox(bx: number, y: number) {
     if (!passband) return
-    const bw = numberWidth, bh = passbandHeight, real = r?.passband != null, ink = real ? '#7cc4d3' : '#4f7d88', label = real ? '#d6eef4' : '#7f9ea7'
+    const bw = numberWidth, bh = passbandHeight, real = r?.passband != null, ink = real ? c.primary : c.outline, label = real ? c.onSurface : c.onSurfaceVariant
     const base = bh - 13, top = 7
     // On a frequency scale that takes in both the filter and the tuned frequency, so the line marking
     // the tuned frequency sits where it is: beside the filter in a sideband, inside it in CW or AM.
     const [low, high] = passband, from = Math.min(low, 0), to = Math.max(high, 0), pad = (to - from) * .12
     const x = (f: number) => 4 + (f - from + pad) / (to - from + 2 * pad) * (bw - 8)
     const slope = Math.min(6, (x(high) - x(low)) / 4)
-    layers.push(svg('passband-box', bx, y, bw, bh, `<rect width="${bw}" height="${bh}" rx="4" fill="#1f3a42"/>` +
+    layers.push(svg('passband-box', bx, y, bw, bh, `<rect width="${bw}" height="${bh}" rx="4" fill="${c.surfaceContainer}"/>` +
       `<path d="M${x(low)} ${base}L${x(low) + slope} ${top}H${x(high) - slope}L${x(high)} ${base}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>` +
-      `<path d="M${x(0)} 3V${base + 2}" stroke="#a3e6f2" stroke-width="3" stroke-linecap="round"/>`))
+      `<path d="M${x(0)} 3V${base + 2}" stroke="${c.primary}" stroke-width="3" stroke-linecap="round"/>`))
     // Bound to values, so a scroll redraws the numbers at once rather than at the next render.
     Object.assign(scene.values, passbandValues(passband))
     const small = { size: 8, color: label }, wide = passband[1] - passband[0] >= 1000
@@ -468,7 +473,7 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     // Over the tuned-frequency line on a backing of the box's own colour, so the width stays legible where they cross.
     const labelWidth = 26
     layers.push(svg('passband-width-backing', bx + (bw - labelWidth) / 2, y + top + 5, labelWidth, 11,
-      `<rect width="${labelWidth}" height="11" rx="2" fill="#1f3a42" fill-opacity=".75"/>`))
+      `<rect width="${labelWidth}" height="11" rx="2" fill="${c.surfaceContainer}" fill-opacity=".75"/>`))
     layers.push({ id: 'passband-width', x: bx, y: y + top + 5, width: bw, height: 11,
       text: { ...small, value: 'pbWidth', align: 'center', ...(wide ? { scale: .001, decimals: 1, suffix: 'K' } : {}) } })
     if (real && canTune) {
@@ -581,6 +586,8 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
       }
     }
     const numberText = { size: 10, fontFamily: label.fontFamily ?? undefined, fontWeight: 600, lineHeight: 1.2, color: c.onSurface }
+    // SWR reads in the ink — above the warning level, in the error colour — on a glow of the face that lifts it off the bars.
+    const swrColor = c.onSurface, swrWarningColor = c.error, swrGlow = c.surface
 
     // Receiving: dBm, linear, with a green/amber/red ramp fixed in place and a track-coloured cover
     // that shrinks from the right as the signal rises. The S-unit scale only relabels it (S9 = -73 dBm).
@@ -594,8 +601,8 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
       ? [...Array.from({ length: 5 }, (_, i) => -121 + i * 12), ...Array.from({ length: 6 }, (_, i) => -63 + i * 10)]
       : Array.from({ length: 13 }, (_, i) => -130 + i * 10)
     layers.push({ ...svg('rx-ramp', meterX, y + 2, meterWidth, bar,
-      `<defs><linearGradient id="level" x1="0" x2="1" y1="0" y2="0"><stop offset=".5" stop-color="#2e9e4f"/><stop offset=".5" stop-color="#c98a16"/>` +
-      `<stop offset=".8" stop-color="#c98a16"/><stop offset=".8" stop-color="#d04a34"/></linearGradient></defs><rect width="${meterWidth}" height="${bar}" fill="url(#level)"/>`), opacity: rx })
+      `<defs><linearGradient id="level" x1="0" x2="1" y1="0" y2="0"><stop offset=".5" stop-color="${c.positive}"/><stop offset=".5" stop-color="${c.warning}"/>` +
+      `<stop offset=".8" stop-color="${c.warning}"/><stop offset=".8" stop-color="${c.danger}"/></linearGradient></defs><rect width="${meterWidth}" height="${bar}" fill="url(#level)"/>`), opacity: rx })
     layers.push({ ...svg('rx-cover', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`),
       pivot: [1, .5], scaleX: { value: 'radio.signalDbm', input: [-130, -10], output: [1, 0] }, opacity: rx })
     const since = 'radio.secondsSinceTransmit', average = 'radio.swrAverage'
@@ -629,7 +636,7 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     const watts = (v: number) => `${Number(v.toFixed(v < 10 && v % 1 ? 1 : 0))}`
     const txLabels: [number, string][] = [.25, .5, .75, 1].map(f => [f * maxWatts, f === 1 ? `${watts(maxWatts)} W` : watts(f * maxWatts)])
     layers.push({ ...svg('tx-track', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`), opacity: tx })
-    layers.push({ ...svg('tx-fill', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${transmitRed}"/>`),
+    layers.push({ ...svg('tx-fill', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${c.danger}"/>`),
       pivot: [0, .5], scaleX: { value: 'radio.powerOut', input: [0, maxWatts], output: [0, 1] }, opacity: tx })
     layers.push({ ...svg('tx-frame', meterX, y, meterWidth, bar + 10, frame(Array.from({ length: 11 }, (_, i) => i * maxWatts / 10), txLabels.map(([v]) => v), wattsAt)), opacity: tx })
     labelLayers('tx-scale', txLabels, wattsAt, tx)
@@ -650,6 +657,7 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   }
   const panBottom = lasting ? bottom - 6 : top + h - 8
   const sp = view.spectrum ?? spectrumConfig({})
+  const trace = c[sp.trace] ?? c.primary
   const panadapter = sp.display !== 'off' && r?.id !== undefined && r?.id !== null && panBottom - y >= (sp.display === 'both' ? 100 : 60)
   const notice = lasting || (panadapter ? '' : pending)
   if (notice) text('confirmation', notice, left + 12, bottom, w - 24, 'label', c.onSurfaceVariant)
@@ -658,23 +666,25 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   // sets the levels on a drag of the strip at the right; the event hears where each but a pan ended.
   if (panadapter) {
     const pw = w - 24, ph = panBottom - y
-    const plan = r ? planFor(r, view.panWidthHz, pw, ph, sp.display === 'waterfall' ? 'waterfall' : 'spectrum', view.where) : []
+    const plan = r ? planFor(r, view.panWidthHz, pw, ph, sp.display === 'waterfall' ? 'waterfall' : 'spectrum', view.where, {
+      boundary: c.warningBright, stripe: c.warningDarker, modeTag: c.warningLight, modeInk: c.warningDarker, outside: alpha(c.onSurface, .14),
+    }) : []
     scene.controls!.push({ id: 'panadapter', label: t.panadapter, kind: 'bandScope', x: left + 12, y, width: pw, height: ph, after: 'face',
       ...(view.panWidthHz ? { span: view.panWidthHz } : {}),
       ...(view.radio ? { radio: view.radio } : {}), display: sp.display === 'pan' ? 'spectrum' : sp.display as 'both' | 'waterfall',
       split: view.split ?? .5, follow: .15, event: 'scope',
       ...(view.floor !== undefined ? { floor: view.floor } : {}), ...(view.range !== undefined ? { range: view.range } : {}),
-      // Each waterfall row is the loudest since the last; teal is quiet in the panadapter's own colour.
+      // Each waterfall row is the loudest since the last; the theme's is quiet in the panafall's own colour.
       waterfallSpeed: view.rows ?? defaultWaterfallRows,
       // A tighter window than the panadapter's 80 dB, just above the noise: a weak signal lights up
       // where the trace would barely lift.
       waterfallFloor: 3, waterfallRange: 50,
-      ...(sp.colors === 'teal' ? { waterfallColors: ['#1f3a42', '#2c5c68', '#3f8a9b', '#7cc4d3', '#d6eef4', '#ffffff'] } : { palette: sp.colors }),
-      center: { spectrum: { color: '#a3e6f2', width: 3 }, waterfall: { color: '#a3e6f2', width: 3 } },
-      overlays: passband ? [{ from: passband[0], to: passband[1], spectrum: { fill: '#40d6eef4' }, waterfall: { fill: '#26ffffff' } }] : [],
-      backgroundColor: '#1f3a42', traceColor: '#d6eef4', fillColor: '#66d6eef4', fillColorBottom: '#00d6eef4', gridColor: '#36565f', gridDashed: true,
+      ...(sp.colors === 'theme' ? { waterfallColors: themeWaterfall(c) } : { palette: sp.colors }),
+      center: { spectrum: { color: c.primary, width: 3 }, waterfall: { color: c.primary, width: 3 } },
+      overlays: passband ? [{ from: passband[0], to: passband[1], spectrum: { fill: alpha(c.primary, .25) }, waterfall: { fill: alpha(c.onSurface, .15) } }] : [],
+      backgroundColor: c.surfaceContainer, traceColor: trace, fillColor: alpha(trace, .4), fillColorBottom: alpha(trace, 0), gridColor: c.outlineVariant, gridDashed: true,
       // The level strip takes the scale's colours.
-      scale: { gap: 18, background: '#1f3a42', ticks: { color: '#a9c4cb', width: 1, offset: 0, length: 4 }, labels: { color: '#a9c4cb', size: 10, offset: 4 } },
+      scale: { gap: 18, background: c.surfaceContainer, ticks: { color: c.onSurfaceVariant, width: 1, offset: 0, length: 4 }, labels: { color: c.onSurfaceVariant, size: 10, offset: 4 } },
       ...(plan.length ? { layers: plan } : {}) })
   }
   return scene
@@ -686,7 +696,7 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
  * natively and the panel hears where only once a gesture ends, so drawn about the dial alone, an edge
  * the picture was panned to would be missing.
  */
-function planFor(r: PanelRadioState, shownHz: number | undefined, width: number, height: number, top: string, where: Where | undefined): PanelSceneSpectrumLayer[] {
+function planFor(r: PanelRadioState, shownHz: number | undefined, width: number, height: number, top: string, where: Where | undefined, ink: PlanInk): PanelSceneSpectrumLayer[] {
   const sp = r.spectrum, sweep = sp?.lowHz != null && sp.highHz != null && sp.highHz > sp.lowHz ? [sp.lowHz / 1000, sp.highHz / 1000] : undefined
   const sweepHz = sweep ? (sweep[1] - sweep[0]) * 1000 : (sp?.spanHz ?? 0) * 2
   const shown = shownHz ?? sweepHz
@@ -695,7 +705,7 @@ function planFor(r: PanelRadioState, shownHz: number | undefined, width: number,
   if (!edges) return []
   const dial = r.frequencyHz / 1000, reach = Math.max(shown, sweepHz) / 1000
   return planLayers(where ? bandPlan(band, where) : [{ from: edges[0], to: edges[1], mode: null }], {
-    hzPerPx: shown / width, top, height, edgesOnly: !where,
+    hzPerPx: shown / width, top, height, edgesOnly: !where, ink,
     window: [Math.min(edges[0], dial - reach, sweep?.[0] ?? dial), Math.max(edges[1], dial + reach, sweep?.[1] ?? dial)],
   })
 }

@@ -15,7 +15,6 @@ import type {
 } from '@ham2k/extension-sdk'
 import { bandEdges, bandForKHz, bandPlan, bands, modeStretch, planAllows, plannedMode, radioModeFor, spotPassband, superModeForRadio } from './bands.ts'
 import type { SuperMode } from '@ham2k/lib-operation-data'
-import { panelTheme, themeColors, themeField, themeSurface } from '@ham2k/lib-panel-themes'
 import { markerLabelsEs, markersFor, type BandMarker } from './markers.ts'
 
 type BandMapHost = {
@@ -35,7 +34,7 @@ const en = {
   radio: 'Radio', band: 'Band', auto: 'Automatic (the radio’s band)', age: 'Spots no older than', minutes: (n: number) => `${n} minutes`,
   follows: 'Follow the VFO of ${value}', spectrumFrom: 'Spectrum from', selectedRadio: 'The selected radio',
   notes: 'Band annotations', notesOn: 'Show spot annotations (enter as QRM!)', notesOff: 'Don’t show spot annotations',
-  waterfall: 'Show Waterfall', panadapter: 'Show Spectrum', direction: 'Scope direction', normal: 'Normal', inverted: 'Inverted',
+  waterfall: 'Show Waterfall', panadapter: 'Show Spectrum', direction: 'Scope direction', normal: 'Normal', inverted: 'Inverted', traceColors: 'Spectrum colors', primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary',
   mapTitle: (band: string) => `${band} Band Map`, unavailable: 'This app cannot show the band map', more: (n: number) => `+${n} more`,
   marker: (label: string) => label,
   refused: (reason?: string) => `The radio did not take it${reason ? ` (${reason})` : ''}`, unknown: (action: string) => `The band map has no action “${action}”`,
@@ -45,55 +44,30 @@ const es: typeof en = {
   radio: 'Radio', band: 'Banda', auto: 'Automática (la banda de la radio)', age: 'Spots de hasta', minutes: (n: number) => `${n} minutos`,
   follows: 'Seguir el VFO de ${value}', spectrumFrom: 'Espectro de', selectedRadio: 'La radio elegida',
   notes: 'Anotaciones de la banda', notesOn: 'Mostrar las anotaciones de spots (escribe QRM!)', notesOff: 'No mostrar las anotaciones de spots',
-  waterfall: 'Mostrar cascada', panadapter: 'Mostrar espectro', direction: 'Dirección del panorámico', normal: 'Normal', inverted: 'Invertida',
+  waterfall: 'Mostrar cascada', panadapter: 'Mostrar espectro', direction: 'Dirección del panorámico', normal: 'Normal', inverted: 'Invertida', traceColors: 'Colores del espectro', primary: 'Primario', secondary: 'Secundario', tertiary: 'Terciario',
   mapTitle: (band: string) => `Mapa de ${band}`, unavailable: 'Esta app no puede mostrar el mapa de banda', more: (n: number) => `+${n} más`,
   marker: (label: string) => markerLabelsEs[label] ?? label,
   refused: (reason?: string) => `La radio no lo aceptó${reason ? ` (${reason})` : ''}`, unknown: (action: string) => `El mapa de banda no tiene la acción “${action}”`,
 }
 const words = (locale?: string) => (locale?.startsWith('es') ? es : en)
 
-/** What the map is drawn on: the app's light or dark, or KI2D's Teal face (lib-panel-themes). */
-type Surface = 'light' | 'dark' | 'teal'
 /**
- * The tuned frequency and the passband in KI2D's Radio Panel's colours, so the two panels read as one;
- * on a light surface a deeper cyan, which a pale one on white loses, and on Teal the face's own dark teal.
+ * The map is drawn in the theme of the pane it is in (extension API 34): the theme's surfaces, its
+ * `primary` for the tuned frequency and the passband, and the Spots panel's attention tokens for the
+ * spots. What the map derives — the waterfall's stops, a fade — is mixed from the theme's colours as
+ * the environment tells them.
  */
-const tuned: { width: number } & Record<Surface, { line: string; passband: string }> = {
-  width: 3,
-  dark: { line: '#a3e6f2', passband: '#26ffffff' },
-  light: { line: '#0a7f96', passband: '#1f0b5f73' },
-  teal: { line: '#00384a', passband: '#2600384a' },
-}
-/**
- * The waterfall's stops above the map's surface, quietest first: a slate that deepens on white and
- * lightens on black, and on Teal its teal deepening toward the face's dark accent.
- */
-const waterfall: Record<Surface, string[]> = {
-  light: ['#eef2f5', '#c9d4de', '#8fa3b5', '#56697b', '#2e3d4b'],
-  dark: ['#161d24', '#243341', '#3e5568', '#7b93a8', '#c3d2de'],
-  teal: ['#9ebcc4', '#80a5af', '#5b8793', '#356472', '#173f4c'],
-}
-/** The panadapter's trace under the scale's labels, in the waterfall's colour, quiet enough to read them over. */
-const trace: Record<Surface, { line: string; fill: string }> = {
-  light: { line: '#8fa3b5', fill: '#338fa3b5' },
-  dark: { line: '#56697b', fill: '#4056697b' },
-  teal: { line: '#5b8793', fill: '#335b8793' },
-}
+const tuned = { width: 3, passband: 0.14 }
+/** The waterfall's stops above the map's surface, quietest first: the surface deepening toward its ink. */
+const waterfallStops = [0.08, 0.25, 0.45, 0.7, 0.9]
+/** How strong the fill under the spectrum's trace is. */
+const traceFill = 0.25
+export type TraceHue = 'primary' | 'secondary' | 'tertiary'
+export const traceHues: TraceHue[] = ['primary', 'secondary', 'tertiary']
 /** The filter by mode, for a radio that does not report its own: as KI2D's Radio Panel assumes. */
 const passbands: Record<string, [number, number]> = {
   USB: [100, 2800], LSB: [-2800, -100], CW: [-250, 250], AM: [-3000, 3000], FM: [-5000, 5000],
   'DATA-USB': [0, 3000], 'DATA-LSB': [-3000, 0], RTTY: [-250, 250],
-}
-/**
- * Something new to work a spot for, and a new multiplier, in the Spots panel's own colours
- * (`HaLoColors.important` and `spotMultiplier`, each theme's), so the two panels accent alike. Teal's
- * mid-tone face loses both, and its two inks, black and near-black, would not tell the worked from the
- * rest: there, each deepened to read on it, and the worked in its outline's slate.
- */
-const accents: Record<Surface, { fresh: string; multiplier: string; worked?: string }> = {
-  light: { fresh: '#1aa01a', multiplier: '#c2500f' },
-  dark: { fresh: '#1ac81a', multiplier: '#ff8a4c' },
-  teal: { fresh: '#0b6b0b', multiplier: '#9a3a00', worked: '#40575e' },
 }
 const ages = [10, 30, 60]
 
@@ -104,7 +78,7 @@ export type MapSpot = {
   key?: string
   /** Something new to work it for — a band, a mode, a day, a reference, a multiplier — as the Spots panel accents. */
   fresh: boolean
-  /** A new multiplier, which the Spots panel draws in its own colour over the rest. */
+  /** A new multiplier, which the Spots panel draws as anything new. */
   multiplier?: boolean
   /** One of the band's `general` annotations rather than a station: its label for a call, nothing to log. */
   note?: boolean
@@ -206,8 +180,17 @@ const rank = (s: MapSpot) => (s.fresh ? 0 : s.worked ? 2 : 1) * 1e6 + s.ageMinut
 const byRank = (a: MapSpot, b: MapSpot) => rank(a) - rank(b)
 
 /** `#rrggbb` (or `#aarrggbb`, its alpha replaced) at an opacity, as a band scope's `#AARRGGBB`. */
-export const alpha = (color: string, opacity: number) =>
-  `#${Math.round(Math.min(1, Math.max(0, opacity)) * 255).toString(16).padStart(2, '0')}${color.slice(-6)}`
+/** [color] at [opacity] of its own: a token told translucent (`#AARRGGBB`, the worked) stays as faint relative to the rest. */
+export const alpha = (color: string, opacity: number) => {
+  const own = color.length === 9 ? parseInt(color.slice(1, 3), 16) / 255 : 1
+  return `#${Math.round(Math.min(1, Math.max(0, opacity * own)) * 255).toString(16).padStart(2, '0')}${color.slice(-6)}`
+}
+
+/** [a] moved [at] of the way to [b], both `#RRGGBB` (or `#AARRGGBB`, its alpha left out). */
+export const mix = (a: string, b: string, at: number) => {
+  const channel = (color: string, i: number) => parseInt(color.slice(-6).slice(i, i + 2), 16)
+  return `#${[0, 2, 4].map(i => Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * at).toString(16).padStart(2, '0')).join('')}`
+}
 
 /** `±<n>px`, as a band scope's coordinate offset is written. */
 const px = (n: number) => `${n < 0 ? '-' : '+'}${Math.abs(Math.round(n))}px`
@@ -233,6 +216,8 @@ export type MapView = {
   scope?: string
   /** What the scope shows where the radio sweeps the band, as the form asks: its waterfall, its spectrum. */
   picture: { waterfall: boolean; pan: boolean }
+  /** The theme's hue the spectrum's trace is drawn in; primary where none is set. */
+  trace?: TraceHue
   /** The logging controls' frequency where there is no radio to read, which the map marks itself. */
   draftKHz?: number
   /** The receive filter's edges in Hz from the tuned frequency. */
@@ -317,8 +302,8 @@ function keepNewest<K, V>(kept: Map<K, V>, key: K, value: V, most: number) {
   while (kept.size > most) kept.delete(kept.keys().next().value!)
 }
 
-/** [e]'s colours are the placement's theme's already; [surface] names it, for the colours the map picks per surface itself. */
-export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en, surface: Surface = e.brightness): { scene: PanelScene; spots: Map<string, MapSpot> } {
+/** [e]'s colours are the pane's theme's, every token of it (extension API 34). */
+export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en): { scene: PanelScene; spots: Map<string, MapSpot> } {
   const c = e.colors
   const vertical = e.height > e.width
   const along = Math.max(1, vertical ? e.height : e.width), across = Math.max(1, vertical ? e.width : e.height)
@@ -346,7 +331,8 @@ export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en, s
   const edge = (d = 0) => (part === 'waterfall' ? `waterfall${px(clear + d)}` : `spectrum:bottom${px(-clear - d)}`)
   // On its far edge, moved `d` back toward the axis.
   const far = (d = 0) => (part === 'waterfall' ? `waterfall:bottom${px(-farRoom - d)}` : `spectrum${px(farRoom + d)}`)
-  const tunedLine = tuned[surface].line, accent = accents[surface]
+  const tunedLine = c.primary, waterfall = waterfallStops.map(at => mix(c.surface, c.onSurfaceVariant, at))
+  const traceLine = c[view.trace ?? 'primary'] ?? c.primary
   const layers: ScopeLayer[] = [], annotations: Annotation[] = []
 
   // Past the band's edges, shaded across the whole picture, the edges themselves solid.
@@ -393,10 +379,9 @@ export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en, s
     layers.push({ id: 'draft', kind: 'line', x: `freq:${hz(view.draftKHz)}`, color: tunedLine, width: tuned.width })
   }
 
-  // A note in the ink it suggests; a station as the Spots panel accents it: a new multiplier over
-  // anything else new, then our own, then the worked.
-  const ink = (s: MapSpot) => s.color ?? (s.multiplier ? accent.multiplier
-    : s.fresh ? accent.fresh : s.isSelf ? c.secondary : s.worked ? accent.worked ?? c.onSurfaceVariant : c.onSurface)
+  // A note in the ink it suggests; a station as the Spots panel accents it: anything new, a new
+  // multiplier among it, then our own, then the worked.
+  const ink = (s: MapSpot) => s.color ?? (s.multiplier || s.fresh ? c.important : s.isSelf ? c.self : s.worked ? c.worked : c.onSurface)
   // Age shows only as fading: fresh at full strength, the oldest asked for at `faintest`.
   // A spot of a kind the radio is not on — its mode's, or the plan's guess — at `elsewhere` of that.
   const faintest = 0.4, elsewhere = 0.5
@@ -505,10 +490,10 @@ export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en, s
     ...(view.center != null ? { centerHz: view.center } : {}),
     ...(display === 'both' ? { split } : {}),
     backgroundColor: c.surface,
-    traceColor: trace[surface].line, fillColor: trace[surface].fill,
+    traceColor: traceLine, fillColor: alpha(traceLine, traceFill),
     // No grid over a blank spectrum: its lines would mark levels nothing is drawn at.
     gridColor: view.radio ? alpha(c.outlineVariant, 0.5) : '#00000000', gridDashed: true,
-    waterfallSpeed: 5, waterfallColors: [c.surface, ...waterfall[surface]],
+    waterfallSpeed: 5, waterfallColors: [c.surface, ...waterfall],
     // Tall, the labels lie on the spectrum where it shows, their ends at the axis, and else on the
     // waterfall, starting at it; wide, they line up on the axis's waterfall side, reaching over the spectrum.
     scale: strip ? {
@@ -533,8 +518,8 @@ export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en, s
     center: { spectrum: { color: tunedLine, width: tuned.width }, waterfall: { color: tunedLine, width: tuned.width } },
     overlays: view.passband ? [{
       from: view.passband[0], to: view.passband[1],
-      spectrum: { fill: tuned[surface].passband },
-      waterfall: { fill: tuned[surface].passband },
+      spectrum: { fill: alpha(c.primary, tuned.passband) },
+      waterfall: { fill: alpha(c.primary, tuned.passband) },
     }] : [],
     annotations, layers,
   }
@@ -627,7 +612,7 @@ export function createBandMap(host: BandMapHost): PanelHook {
           { type: 'field', fieldType: 'checkbox', key: 'pan', label: t.panadapter, value: true },
           { type: 'field', fieldType: 'checkbox', key: 'waterfall', label: t.waterfall, value: true },
           { type: 'field', fieldType: 'select', key: 'direction', label: t.direction, value: 'normal', options: [{ value: 'normal', label: t.normal }, { value: 'inverted', label: t.inverted }] },
-          themeField(ctx.locale),
+          { type: 'field', fieldType: 'select', key: 'trace', label: t.traceColors, value: 'primary', options: traceHues.map(hue => ({ value: hue, label: t[hue] })) },
         ],
       }]
     },
@@ -701,13 +686,12 @@ export function createBandMap(host: BandMapHost): PanelHook {
       const view: MapView = {
         band, edges, spots: [...notes, ...mapSpots(board, args.clock.nowMillis, edges)].filter(shown), markers, maxAgeMinutes,
         radio: radio?.id && inBand ? radio.id : undefined, picture, draftKHz: fromDraft ? radioKHz : undefined,
+        trace: traceHues.includes(args.config.trace as TraceHue) ? args.config.trace as TraceHue : 'primary',
         ...(typeof args.config.scope === 'string' && args.config.scope ? { scope: args.config.scope } : {}),
         passband: inBand ? passband : undefined, plan, superMode: kind, inverted: args.config.direction === 'inverted', span: v.span, center: v.center, split: v.split,
         preset: current, next,
       }
-      const theme = panelTheme(args.config)
-      const environment = { ...args.environment, colors: themeColors(theme, args.environment.colors) }
-      const { scene, spots } = bandMapScene(environment, view, t, themeSurface(theme, args.environment.brightness))
+      const { scene, spots } = bandMapScene(args.environment, view, t)
       keepNewest(placements, key, { spots, operationUuid: typeof args.operation.uuid === 'string' ? args.operation.uuid : undefined }, 64)
       return { kind: 'scene', title: t.mapTitle(band), scene }
     },

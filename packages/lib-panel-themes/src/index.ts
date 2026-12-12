@@ -3,8 +3,8 @@
 //
 // The themes a dashboard panel offers in its settings. Automatic draws with the
 // app's colors; Light and Dark are fixed schemes, so one placement can differ
-// from the app's brightness; Teal is KI2D's Radio Panel's face. One table, so
-// every panel that offers Teal means the same teal.
+// from the app's brightness; Teal is a muted teal of the app's own hue. One
+// table, so every panel that offers Teal means the same teal.
 
 import type { JSONValue, PanelEnvironment, SettingsField } from '@ham2k/extension-sdk'
 

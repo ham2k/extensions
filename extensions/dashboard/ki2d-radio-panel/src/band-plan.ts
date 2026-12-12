@@ -67,12 +67,17 @@ const windowModes = ['FT8', 'FT4']
 
 type Kind = 'CW' | 'DATA' | 'PHONE' | 'ANY'
 const kindLabels: Record<Kind, string> = { CW: 'CW', DATA: 'Data', PHONE: 'Phone', ANY: 'All modes' }
-/** The band's edges and its modes' boundaries: the barrier's yellow. */
-const boundaryInk = '#FFD400'
-/** A mode's label: dark, on a light gold tag. */
-const modeTag = '#F2DC8C', modeInk = '#2B2410'
-/** Out of band: a light see-through tint, so what is heard there still shows. */
-const outside = '#24D0D6DE'
+/** The plan's colours, from the theme's warning hue, as `#rrggbb` or `#aarrggbb`. */
+export interface PlanInk {
+  /** The band's edges and its modes' boundaries, with the barrier's [stripe] across the edges. */
+  boundary: string
+  stripe: string
+  /** A mode's label: [modeInk] on a [modeTag]. */
+  modeTag: string
+  modeInk: string
+  /** Out of band: a see-through tint, so what is heard there still shows. */
+  outside: string
+}
 
 const inBand = (s: PlanSegment) => s.mode !== false && s.mode !== undefined
 const kindOf = (mode: string | null): Kind => (mode == null ? 'ANY' : (superModeForMode(mode) as Kind))
@@ -88,6 +93,7 @@ export interface PlanLayout {
   height: number
   /** The band's edges and what lies outside them, and no mode's start. */
   edgesOnly?: boolean
+  ink: PlanInk
 }
 
 /** A label's row height, its size, and how far it stands in from its line. */
@@ -97,16 +103,16 @@ const tagLength = 56
 /** Rows of mode labels: a second where two starts lie closer than a label's width. */
 const rows = 2
 
-/** A band's edge, as a construction barrier: yellow and black stripes slanting across a strip [barrier] wide. */
+/** A band's edge, as a construction barrier: two-coloured stripes slanting across a strip [barrier] wide. */
 const barrier = 3
-const stripes = (height: number) => {
+const stripes = (height: number, ink: PlanInk) => {
   const tall = Math.max(1, Math.ceil(height))
   const slants = Array.from({ length: Math.ceil(tall / 8) + 1 },
     (_, i) => `<polygon points="0,${i * 8} ${barrier},${i * 8 - barrier} ${barrier},${i * 8 + 4 - barrier} 0,${i * 8 + 4}"/>`)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${barrier} ${tall}" preserveAspectRatio="none"><rect width="${barrier}" height="${tall}" fill="${boundaryInk}"/><g fill="#111111">${slants.join('')}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${barrier} ${tall}" preserveAspectRatio="none"><rect width="${barrier}" height="${tall}" fill="${ink.boundary}"/><g fill="${ink.stripe}">${slants.join('')}</g></svg>`
 }
 /** A tag solid up to [solid] of its length, under its text, then fading out. */
-const tag = (solid: number) =>
+const tag = (solid: number, modeTag: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" preserveAspectRatio="none"><defs><linearGradient id="t" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${modeTag}" stop-opacity=".95"/><stop offset="${solid}" stop-color="${modeTag}" stop-opacity=".95"/><stop offset="1" stop-color="${modeTag}" stop-opacity="0"/></linearGradient></defs><rect width="10" height="10" fill="url(#t)"/></svg>`
 
 /** The layers for a band's plan: its edges and what lies outside them, then where each kind of mode starts. */
@@ -115,7 +121,7 @@ export function planLayers(segments: PlanSegment[], layout: PlanLayout): PanelSc
   const seen = (from: number, to = from) => to >= lo && from <= hi
   const hz = (khz: number) => Math.round(khz * 1000)
   const row = (n: number, dy = 0) => `${layout.top}+${2 + n * planRow + dy}px`
-  const layers: PanelSceneSpectrumLayer[] = []
+  const layers: PanelSceneSpectrumLayer[] = [], ink = layout.ink
 
   const runs: [number, number][] = []
   for (const s of segments.filter(inBand)) {
@@ -128,11 +134,11 @@ export function planLayers(segments: PlanSegment[], layout: PlanLayout): PanelSc
   gaps.push([runs[runs.length - 1][1], Infinity])
   for (const [from, to] of gaps) {
     if (!seen(from, to)) continue
-    layers.push({ id: `plan:out:${from}`, kind: 'rect', x: `freq:${Number.isFinite(from) ? hz(from) : 0}`, x2: `freq:${Number.isFinite(to) ? hz(to) : hz(hi * 2)}`, fill: outside })
+    layers.push({ id: `plan:out:${from}`, kind: 'rect', x: `freq:${Number.isFinite(from) ? hz(from) : 0}`, x2: `freq:${Number.isFinite(to) ? hz(to) : hz(hi * 2)}`, fill: ink.outside })
   }
   const edges = [...new Set(runs.flat())]
   for (const khz of edges.filter(k => seen(k))) {
-    layers.push({ id: `plan:edge:${khz}`, kind: 'svg', x: `freq:${hz(khz)}-${barrier / 2}px`, x2: `freq:${hz(khz)}+${barrier / 2}px`, svg: stripes(layout.height) })
+    layers.push({ id: `plan:edge:${khz}`, kind: 'svg', x: `freq:${hz(khz)}-${barrier / 2}px`, x2: `freq:${hz(khz)}+${barrier / 2}px`, svg: stripes(layout.height, ink) })
   }
   if (layout.edgesOnly) return layers
 
@@ -158,13 +164,13 @@ export function planLayers(segments: PlanSegment[], layout: PlanLayout): PanelSc
     const text = kindLabels[s.kind], textPx = labelInset + text.length * labelSize * 0.62
     const long = Math.max(tagLength, textPx + 8)
     const span: [number, number] = [hz(s.from), hz(s.from) + long * layout.hzPerPx]
-    if (!edges.includes(s.from)) layers.push({ id: `plan:mode:${s.from}`, kind: 'line', x: `freq:${hz(s.from)}`, width: 2, color: boundaryInk })
+    if (!edges.includes(s.from)) layers.push({ id: `plan:mode:${s.from}`, kind: 'line', x: `freq:${hz(s.from)}`, width: 2, color: ink.boundary })
     const lane = taken.findIndex(spans => spans.every(([a, b]) => span[1] <= a || span[0] >= b))
     if (lane < 0) continue
     taken[lane].push(span)
     layers.push({ id: `plan:mode-tag:${s.from}`, kind: 'svg', x: `freq:${hz(s.from)}`, x2: `freq:${hz(s.from)}+${Math.round(long)}px`,
-      y: row(lane, -2), y2: row(lane + 1, -1), svg: tag(textPx / long) })
-    layers.push({ id: `plan:mode-label:${s.from}`, kind: 'text', x: `freq:${hz(s.from)}+${labelInset}px`, y: row(lane), text, size: labelSize, weight: 700, color: modeInk })
+      y: row(lane, -2), y2: row(lane + 1, -1), svg: tag(textPx / long, ink.modeTag) })
+    layers.push({ id: `plan:mode-label:${s.from}`, kind: 'text', x: `freq:${hz(s.from)}+${labelInset}px`, y: row(lane), text, size: labelSize, weight: 700, color: ink.modeInk })
   }
   return layers
 }

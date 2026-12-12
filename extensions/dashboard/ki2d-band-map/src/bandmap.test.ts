@@ -6,6 +6,10 @@ import { createBandMap, mapSpots, noteSpots } from './bandmap.ts'
 
 const colors: Record<string, string> = {}
 for (const k of ['surface', 'surfaceContainer', 'onSurface', 'onSurfaceVariant', 'primary', 'secondary', 'outline', 'outlineVariant', 'error']) colors[k] = '#123456'
+// The attention tokens an API 34 app tells beside them, each its own so a test can tell which one drew.
+Object.assign(colors, { important: '#1aa01a', self: '#7d5260', worked: '#99123456' })
+// A hue the spectrum's trace can be drawn in, its own.
+colors.tertiary = '#88ff88'
 const env = (width: number, height: number, brightness = 'light') =>
   ({ version: 1, width, height, brightness, safeInsets: { left: 0, top: 0, right: 0, bottom: 0 }, colors, typography: { mono: { fontFamily: 'RobotoMono' } } })
 const spots = [{ their: { call: 'K1A' }, freq: 14250, band: '20m', mode: 'SSB', spot: { timeInMillis: 1e12 } }]
@@ -144,9 +148,9 @@ test('an FT8 or FT4 spot draws no passband bar', async () => {
   assert.ok(layer('heard:K1CW'))
 })
 
-// The Spots panel's accents: something new to work it for in green, a new multiplier in its own
-// orange over that; a new DXCC alone is about the call being typed, and on a band would light most.
-test('a spot is accented as the Spots panel accents it, in the theme’s shade', async () => {
+// The Spots panel's accents, in the theme's tokens: anything new to work it for, a new multiplier
+// among it, in `important`; a new DXCC alone is about the call being typed, and on a band would light most.
+test('a spot is accented as the Spots panel accents it, in the theme’s tokens', async () => {
   const notes = (notices: string[]) => ({ annotations: { worked: false, isSelf: false, notices } })
   const board = [
     at('K1NEW', 14010, notes(['newBand'])), at('K1MULT', 14060, notes(['newMult', 'newBand'])), at('K1DX', 14110, notes(['newDXCC'])),
@@ -156,9 +160,7 @@ test('a spot is accented as the Spots panel accents it, in the theme’s shade',
   // No radio, so no mode to fade the rest by.
   const { hook } = bandMap({ readRadio: async () => null })
   const light = await render(hook, { board })
-  assert.deepEqual(['K1NEW', 'K1MULT', 'K1DX', 'K1CHASE', 'K1QUIET'].map(call => ink(light, call)), ['#ff1aa01a', '#ffc2500f', '#ff123456', '#ff1aa01a', '#ff123456'])
-  const dark = await render(hook, { board, brightness: 'dark' })
-  assert.deepEqual([ink(dark, 'K1NEW'), ink(dark, 'K1MULT')], ['#ff1ac81a', '#ffff8a4c'])
+  assert.deepEqual(['K1NEW', 'K1MULT', 'K1DX', 'K1CHASE', 'K1QUIET'].map(call => ink(light, call)), ['#ff1aa01a', '#ff1aa01a', '#ff123456', '#ff1aa01a', '#ff123456'])
 })
 
 // On phone, a CW spot is one the operator is not after just now: still there, but quieter.
@@ -461,11 +463,13 @@ const so2r = (id?: string) => ({
   rx: { id: 'rx', set: null, frequencyHz: 7040000, mode: 'CW', modes: ['USB', 'CW'] },
 }[id ?? 'A'] ?? null)
 
-test('the form picks the radio from the app’s list of radio choices, and offers the panels’ themes', async () => {
+// The pane's own theme is the map's: a style of the map's own would stand apart from a theme the
+// operator gave that pane.
+test('the form picks the radio from the app’s list of radio choices, and offers no theme of its own', async () => {
   const [panel] = await bandMap().hook.getPanels({}, {})
   const field = (key: string) => panel.form.find((f: { key?: string }) => f.key === key)
   assert.deepEqual([field('radio').options, field('radio').value], ['$core.radioChoices', 'A'])
-  assert.deepEqual(field('theme').options.map((o: { value: string }) => o.value), ['auto', 'light', 'dark', 'teal'])
+  assert.equal(field('theme'), undefined)
 })
 
 // A settings row shows a field's description and never its chosen value: a fixed one would say the
@@ -531,18 +535,31 @@ test('a radio picked from the station is worked from the logging fields only whe
   }
 })
 
-// Teal is KI2D's Radio Panel's face: the map on it whatever the app's brightness, its accents dark
-// enough to read on a mid-tone, and the worked apart from the rest, which black and near-black are not.
-test('on Teal the map draws on the panels’ teal face, its accents deepened to read there', async () => {
-  const notes = (notices: string[], worked = false) => ({ annotations: { worked, isSelf: false, notices } })
-  const board = [at('K1NEW', 14010, notes(['newBand'])), at('K1MULT', 14060, notes(['newMult'])), at('K1OLD', 14110, notes([], true)), at('K1A', 14160, notes([]))]
+// The map is drawn in the theme of its pane: a placement saved with a style of its own (Teal, from
+// before) draws in the theme too, its own colours for our own spot and the worked from the tokens.
+test('the map draws in its pane’s theme, whatever style a placement was saved with', async () => {
+  const notes = (notices: string[], worked = false, isSelf = false) => ({ annotations: { worked, isSelf, notices } })
+  const board = [at('K1NEW', 14010, notes(['newBand'])), at('K1OLD', 14110, notes([], true)), at('K1ME', 14160, notes([], false, true)), at('K1A', 14210, notes([]))]
   const { hook } = bandMap({ readRadio: async () => null })
-  for (const brightness of ['light', 'dark']) {
-    const r = await render(hook, { board, brightness, config: { theme: 'teal' } })
-    assert.equal(r.scope.backgroundColor, '#a9c4cb')
-    assert.equal(r.scope.waterfallColors[0], '#a9c4cb')
-    assert.deepEqual(['K1NEW', 'K1MULT', 'K1OLD', 'K1A'].map(call => r.annotation(`spot:${call}`).color), ['#ff0b6b0b', '#ff9a3a00', '#ff40575e', '#ff000000'])
+  for (const config of [{}, { theme: 'teal' }]) {
+    const r = await render(hook, { board, config })
+    assert.equal(r.scope.backgroundColor, '#123456')
+    assert.equal(r.scope.waterfallColors[0], '#123456')
+    assert.deepEqual(['K1NEW', 'K1OLD', 'K1ME', 'K1A'].map(call => r.annotation(`spot:${call}`).color), ['#ff1aa01a', '#99123456', '#ff7d5260', '#ff123456'])
   }
-  // Automatic is the app's own colours, as before the map had themes.
-  assert.equal((await render(hook, { board })).scope.backgroundColor, '#123456')
+})
+
+test('the spectrum is drawn in the theme\'s hue the form picks, primary unless another is', async () => {
+  const { hook } = bandMap({ readRadio: async () => null })
+  const trace = async (config: Record<string, unknown>) => (await render(hook, { config })).scope.traceColor
+  assert.deepEqual([await trace({}), await trace({ trace: 'tertiary' }), await trace({ trace: 'chartreuse' })], ['#123456', '#88ff88', '#123456'])
+})
+
+// A translucent token stays as faint relative to the rest under a spot's fading; the waterfall's
+// stops run from the surface toward its ink.
+test('a fade keeps a translucent token’s own alpha, and a mix runs from one colour to the other', async () => {
+  const { alpha, mix } = await import('./bandmap.ts')
+  assert.equal(alpha('#99123456', 0.5), '#4d123456')
+  assert.equal(alpha('#123456', 0.5), '#80123456')
+  assert.deepEqual([mix('#000000', '#ffffff', 0), mix('#000000', '#ffffff', 0.5), mix('#000000', '#ffffff', 1)], ['#000000', '#808080', '#ffffff'])
 })

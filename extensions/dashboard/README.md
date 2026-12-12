@@ -8,7 +8,8 @@ spectrum and waterfall with the band plan and the spots on the band, also
 pre-loaded; it draws the plan `ham2k-band-plan` (under `spots/`) gives as band
 annotations. A pane can draw its radio through one of the station's SDRs or a FlexRadio its
 Spectrum from setting picks (`$core.scopes`), which follows the radio's dial while the pane is shown.
-Band Scope needs extension API 31, Band Plan 20. The `ki2d-` panels live here
+Band Scope draws in its pane's theme, with the spectrum's and the waterfall's
+colours settings of their own; it needs extension API 34, Band Plan 20. The `ki2d-` panels live here
 rather than being bundled into HaLo — three SVG reference panels, and a rate
 chart, a band map, a contest map and a live scoreboard drawn as the app's native panel scenes:
 
@@ -16,8 +17,9 @@ chart, a band map, a contest map and a live scoreboard drawn as the app's native
 - `ki2d-solar-panel`: solar conditions, propagation, MUF and foF2 from the
   nearest ionosonde (KC2G), and history charts, each row and the theme chosen
   per placement.
-- `ki2d-radio-panel`: a radio front panel, including Modern/LCD displays, radio
-  selection, tuning, connection controls and received-signal metering.
+- `ki2d-radio-panel`: a radio front panel, with radio selection, tuning,
+  connection controls and received-signal metering, drawn in its pane's
+  theme. Needs extension API 34.
   Its manifest declares `requiresRadioWrite`: the host refuses the radio
   calls to an extension that does not, and names the claim at install.
 - `ki2d-rate-chart`: QSO rates over the trailing 10 and 60 minutes and the
@@ -33,7 +35,8 @@ chart, a band map, a contest map and a live scoreboard drawn as the app's native
   on a map following a radio no one logs on tunes that radio alone. Its
   Spectrum from setting draws that radio through an SDR or a FlexRadio
   (`$core.scopes`) while the radio is on the map's band, and each setting's
-  description says what it holds. Needs extension API 31.
+  description says what it holds. It draws in its pane's theme. Needs
+  extension API 34.
 - `ki2d-contest-map`: the last hour's contacts on the station's band, a dot
   apiece on the app's `map` control, fading with age, the newest larger, a
   colour for each band, and a smaller dot for each spotted station not yet
@@ -51,7 +54,7 @@ chart, a band map, a contest map and a live scoreboard drawn as the app's native
   score there every 2, 3 or 5 minutes. Posting needs the app to share its
   scores (`ctx.getScores`, planned for extension API 28).
 
-The weather, solar, rate, band map and scoreboard panels each offer a theme per placement —
+The weather, solar, rate and scoreboard panels each offer a theme per placement —
 Automatic, Light, Dark or Teal — from `packages/lib-panel-themes`.
 
 All of them are published to the extension catalog at

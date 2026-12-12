@@ -524,9 +524,8 @@ yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
     a contact falls in it, and `searchMatches`, which finds a contest by the
     words of its name and holds steady while the operator is still typing.
   - `@ham2k/lib-panel-themes` — the themes a dashboard panel offers in its
-    settings: Automatic (the app's colors), Light, Dark and Teal, the last
-    KI2D's Radio Panel's face. One table, so every panel's Teal is the same
-    teal; the radio panel keeps its own, which predates it.
+    settings: Automatic (the app's colors), Light, Dark and Teal. One table, so
+    every panel's Teal is the same teal.
 - `extensions/<category>/<key>` — one directory per published extension, grouped
   by the manifest's own `category`. The directory names a group and the manifest
   names one extension, so they differ by a plural: `activity` lives in

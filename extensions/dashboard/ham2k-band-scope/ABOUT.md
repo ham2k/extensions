@@ -10,6 +10,6 @@ Drag along the frequency scale to zoom, and drag the picture to pan. Drag the sc
 
 ## Set it up
 
-The gear on the panel opens its settings: spectrum, waterfall or both, which spots to show and how old, how much of the band plan to draw, and the scope's floor, reference level, averaging and speed.
+The gear on the panel opens its settings: spectrum, waterfall or both, which spots to show and how old, how much of the band plan to draw, the scope's floor, reference level, averaging and speed, the spectrum's color, your theme's primary, secondary or tertiary color, and the waterfall's colors: the standard purple to red, or a shade of one of those. The rest of the scope draws in your theme.
 
 Needs a radio whose scope Ham2K Logger reads, connected under Station Configuration. The band plan comes from the Band Plan extension.

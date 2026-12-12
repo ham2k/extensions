@@ -3,7 +3,7 @@ See who's on the band, laid out along its frequencies, and tap a spot to work it
 ## What you get
 
 - **Every spot on your band**, following your radio or the band you pick. Under SO2R, pick which position's radio a map follows, or any radio of your station.
-- **What's worth a call** stands out, as in the Spots panel: something new in green, a new multiplier in orange, stations you've already worked dimmed.
+- **What's worth a call** stands out, as in the Spots panel: something new, a new multiplier among it, in the same color, stations you've already worked dimmed.
 - **Your band tags** (QRM!, NET!) and what other extensions mark on the band, among the spots.
 - **Band plan markers** for calling frequencies and the digital watering holes.
 - **Your radio's frequency** on the map, and its spectrum and waterfall behind the spots when your radio sends them. Click them to tune there.
@@ -22,4 +22,4 @@ Right-click a spot to hide it until the station is spotted again, or one of your
 
 ## Make it yours
 
-Each map has its own settings: the band, how old a spot it shows, the spectrum and waterfall, which way the scope runs, and a theme: Automatic, Light, Dark, or the Teal of KI2D's other panels.
+Each map has its own settings: the band, how old a spot it shows, the spectrum and waterfall, which way the scope runs, and the spectrum's color, your theme's primary, secondary or tertiary color. It draws in the colors of the theme its pane is in.

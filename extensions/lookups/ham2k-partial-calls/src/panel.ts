@@ -50,20 +50,15 @@ export interface Group {
   entries: Shown[]
 }
 
-/// The app's own colours for what the line marks, which the render
-/// environment does not carry: its `important` green and its multiplier
-/// orange, for each brightness.
-const IMPORTANT = { light: "#1AA01A", dark: "#1AC81A" }
-const MULTIPLIER = { light: "#C2500F", dark: "#FF8A4C" }
-
-/// A letter a call adds: bold and brighter than the important green, so it
-/// stands apart from the letters typed beside it. The app's suggestions
-/// line uses the same.
-const ADDED_LETTER = { light: "#00B400", dark: "#3CF03C" }
-
+/// Colors are the theme's, by name, as the app's suggestions line draws the
+/// same marks: a call in `important`, a dupe in `error`, and a letter a call
+/// adds in `suggestion.added`, brighter than `important` so it stands apart
+/// from the letters typed beside it. A name follows the theme of the pane
+/// the panel is in; only artwork, which takes no names, is drawn in a color
+/// read from the environment.
 type Typography = { fontFamily: string | null; fontSize: number; scaledFontSize?: number }
-type Environment = Pick<PanelEnvironment, "width" | "height" | "brightness"> & {
-  colors: Pick<PanelEnvironment["colors"], "onSurface" | "onSurfaceVariant" | "error">
+type Environment = Pick<PanelEnvironment, "width" | "height"> & {
+  colors: Pick<PanelEnvironment["colors"], "error">
   typography: Record<"mono" | "label", Typography>
 }
 
@@ -71,8 +66,7 @@ type Environment = Pick<PanelEnvironment, "width" | "height" | "brightness"> & {
 const FALLBACK_ENVIRONMENT: Environment = {
   width: 320,
   height: 240,
-  brightness: "light",
-  colors: { onSurface: "#1C1B1F", onSurfaceVariant: "#49454F", error: "#B3261E" },
+  colors: { error: "#B3261E" },
   typography: { mono: { fontFamily: "RobotoMono", fontSize: 14 }, label: { fontFamily: null, fontSize: 12 } },
 }
 
@@ -184,7 +178,6 @@ export function matchesScene(
   options: { typed: string; reads?: string; note?: string; explain: boolean; args: PanelRenderArgs; t: Translate },
 ): PanelScene {
   const env = environmentOf(options.args)
-  const brightness = env.brightness === "dark" ? "dark" : "light"
   const { mono, label } = env.typography
   // The app scales text by the OS text size: a text layer is given its
   // unscaled size, and everything placed around its letters is measured at
@@ -212,23 +205,19 @@ export function matchesScene(
     const dupe = says(entry.verdict, "duplicate")
     const typedHere = call === (options.reads ?? options.typed)
     const accent = dupe
-      ? env.colors.error
-      : typedHere
-        ? IMPORTANT[brightness]
-        : says(entry.verdict, "newMult")
-          ? MULTIPLIER[brightness]
-          : (entry.verdict?.alerts ?? []).some((alert) => alert !== "duplicate")
-            ? IMPORTANT[brightness]
-            : null
+      ? "error"
+      : typedHere || says(entry.verdict, "newMult") || (entry.verdict?.alerts ?? []).some((alert) => alert !== "duplicate")
+        ? "important"
+        : null
     // As on the line: an accent is bold, and so is a call worked here; a
     // dupe's red and its strike say it, and bold is kept for the one the
     // field reads.
     const bold = dupe ? typedHere : accent !== null || !!entry.candidate.foundIn.operation
-    const color = accent ?? env.colors.onSurface
+    const color = accent ?? "onSurface"
     // Each letter says how it differs from what was typed, bold: green
     // added, red changed, and a red bar where a letter typed is left
     // out. The letters the text has keep the call's own colour and weight.
-    const letterColor: Record<LetterKind, string> = { same: color, added: ADDED_LETTER[brightness], removed: env.colors.error, changed: env.colors.error }
+    const letterColor: Record<LetterKind, string> = { same: color, added: "suggestion.added", removed: "error", changed: "error" }
     const letters = lettersOf.get(call) ?? []
     cells.push({ id, width, height })
     let bars = 0
@@ -242,7 +231,7 @@ export function matchesScene(
         const rects = Array.from(
           { length: count },
           (_, i) =>
-            `<rect x="${(i * LEFT_OUT_SLOT + LEFT_OUT_MARGIN) * scale}" y="${callHeight * 0.15}" width="${LEFT_OUT_BAR * scale}" height="${callHeight * 0.7}" fill="${letterColor.removed}"/>`,
+            `<rect x="${(i * LEFT_OUT_SLOT + LEFT_OUT_MARGIN) * scale}" y="${callHeight * 0.15}" width="${LEFT_OUT_BAR * scale}" height="${callHeight * 0.7}" fill="${env.colors.error}"/>`,
         ).join("")
         layers.push({
           id: `${id}-call-${k}`,
@@ -280,7 +269,7 @@ export function matchesScene(
         y: 2,
         width: strike,
         height: callHeight,
-        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${strike} ${callHeight}"><rect x="0" y="${callHeight / 2 - 0.75}" width="${strike}" height="1.5" fill="${color}"/></svg>`,
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${strike} ${callHeight}"><rect x="0" y="${callHeight / 2 - 0.75}" width="${strike}" height="1.5" fill="${env.colors.error}"/></svg>`,
       })
     }
     if (options.explain) {
@@ -291,7 +280,7 @@ export function matchesScene(
         y: 2 + callHeight,
         width: width - 2 * CELL_INSET,
         height: whyHeight,
-        text: { literal: explanation(entry, options.t), size: label.fontSize, color: env.colors.onSurfaceVariant, ...(label.fontFamily ? { fontFamily: label.fontFamily } : {}) },
+        text: { literal: explanation(entry, options.t), size: label.fontSize, color: "onSurfaceVariant", ...(label.fontFamily ? { fontFamily: label.fontFamily } : {}) },
       })
     }
     controls.push({ id: `pick:${call}`, label: call, kind: "button", cell: id, x: 0, y: 0, width, height, event: "pick" })

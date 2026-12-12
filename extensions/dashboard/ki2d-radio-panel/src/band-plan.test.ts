@@ -20,7 +20,8 @@ const twenty: PlanSegment[] = [
   { from: 14150, to: 14350, mode: 'SSB' },
   { from: 14350, to: 14450, mode: false },
 ]
-const layout = { hzPerPx: 250, top: 'spectrum', window: [13900, 14450] as [number, number], height: 200 }
+const ink = { boundary: '#ffd400', stripe: '#2b2410', modeTag: '#f2dc8c', modeInk: '#2b2410', outside: '#24eeeeee' }
+const layout = { hzPerPx: 250, top: 'spectrum', window: [13900, 14450] as [number, number], height: 200, ink }
 
 test('the band\'s edges are barriers, and what lies past them is dimmed', () => {
   const layers = planLayers(twenty, layout)

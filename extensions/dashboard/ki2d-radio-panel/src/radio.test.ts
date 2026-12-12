@@ -13,6 +13,7 @@ const environment: PanelEnvironment = {
     surface: '#101010', surfaceContainer: '#202020', onSurface: '#eeeeee', onSurfaceVariant: '#bbbbbb',
     accent: '#00ffff', primary: '#00cccc', onPrimary: '#000000', secondary: '#ff00ff',
     outline: '#aaaaaa', outlineVariant: '#555555', error: '#ff0000', onError: '#ffffff',
+    positive: '#2e9e4f', warning: '#c98a16', danger: '#d04a34', onDanger: '#fff8f0', warningBright: '#ffd400', warningLight: '#f2dc8c', warningDarker: '#2b2410',
   },
   typography: { body: style, label: style, title: style, display: { ...style, fontSize: 36, scaledFontSize: 36 }, mono: { ...style, fontFamily: 'RobotoMono' } },
   locale: 'en', textDirection: 'ltr', devicePixelRatio: 2, reducedMotion: false, highContrast: false,
@@ -298,8 +299,27 @@ test('a tune shows in the transmit bar\'s red, as the carrier it is', () => {
   const art = (tuner: 'inline' | 'tuning') => radioDocument(environment, { ...live, tuner }).layers.find(l => l.id === 'atu-pill')!.svg!
   const label = (tuner: 'inline' | 'tuning') => radioDocument(environment, { ...live, tuner }).layers.find(l => l.id === 'atu')!.text!
   assert.ok(art('tuning').includes('#d04a34'))
-  assert.equal(label('tuning').color, '#ffffff')
+  assert.equal(label('tuning').color, environment.colors.onDanger)
   assert.ok(!art('inline').includes('#d04a34'))
+})
+
+test('the face and the panafall draw in the pane\'s theme, whatever style a placement was saved with', async () => {
+  const c = environment.colors
+  const panel = createRadioPanel(radioHost(() => live).host)
+  const face = async (config: Record<string, JSONValue>) => sceneOf(await panel.render({ ...args, config }, ctx))
+  // A placement from before themes keeps its saved teal style and waterfall: neither may bring back
+  // the panel's own colours over the operator's theme.
+  const saved = await face({ theme: 'light', colors: 'teal' })
+  assert.ok(saved.layers.find(l => l.id === 'face')!.svg!.includes(`fill="${c.surface}"`))
+  const scope = saved.controls!.find(l => l.id === 'panadapter')!
+  assert.deepEqual([scope.backgroundColor, scope.traceColor, scope.center?.spectrum?.color], [c.surfaceContainer, c.primary, c.primary])
+  assert.equal((await face({ trace: 'secondary' })).controls!.find(l => l.id === 'panadapter')!.traceColor, c.secondary)
+  // The quietest stops stay near the background, so the noise floor is the panafall, not a speckle of the hue.
+  assert.deepEqual([scope.waterfallColors![0], scope.waterfallColors![4], scope.palette], [c.surfaceContainer, c.primary, undefined])
+  // A palette picked by name is the app's.
+  const heat = (await face({ colors: 'heat' })).controls!.find(l => l.id === 'panadapter')!
+  assert.deepEqual([heat.palette, heat.waterfallColors], ['heat', undefined])
+  assert.ok(!(await panel.getPanels({}, ctx))[0].form!.some(f => 'key' in f && f.key === 'theme'), 'no style of its own to pick')
 })
 
 test('a radio that tunes apart from its tuner switch gets a Tune pill beside the ATU pill, and a press tunes', async () => {

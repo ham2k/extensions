@@ -6,6 +6,7 @@
 // frequency at the zoom the pane last reported: a pan leaves them right, and a zoom's `commit`
 // brings a render that lays them out again.
 import type { BoardSpot, HeldBandAnnotation, PanelSceneSpectrumAnnotation, PanelSceneSpectrumLayer, SuggestedQso } from "@ham2k/extension-sdk"
+import { alpha, type ScopePalette } from "./palette.ts"
 
 /** One station on the scope: its newest report, with the references of them all. */
 export interface ScopeSpot {
@@ -124,24 +125,14 @@ const accented = ["newBand", "newMode", "newDay", "newRef", "newMult"]
 const chaseAlert = (notice: string) => notice.startsWith("chase:") && notice.split(":").slice(3).includes("alert")
 
 /**
- * Over the scope's fixed dark picture: something new in the Spots panel's green and a multiplier in
- * its orange-brown, their dark-theme shades (`HaLoColors.important` and `spotMultiplier`), our own a
- * paler green, the worked grey.
+ * As the Spots panel accents a station, in the theme's attention tokens: anything new, a new
+ * multiplier among it, in `important`, our own in `self`, the worked in `worked`. A spot's box is
+ * the scope's surface, see-through, so it dims the picture rather than standing out from it.
  */
-const inks = { fresh: "#1AC81A", multiplier: "#FF8A4C", self: "#8EE3A1", worked: "#7F8EA0", plain: "#E8EEF4" }
-/** The scope's own background; a spot's box is it, see-through, so it dims the picture rather than standing out from it. */
-export const scopeBackground = "#0B0E17"
-const leader = "#8FA3B8"
-const ink = (s: ScopeSpot) => s.color ?? (s.multiplier ? inks.multiplier : s.fresh ? inks.fresh : s.isSelf ? inks.self : s.worked ? inks.worked : inks.plain)
+const ink = (s: ScopeSpot, inks: ScopePalette["spots"]) =>
+  s.color ?? (s.multiplier || s.fresh ? inks.important : s.isSelf ? inks.self : s.worked ? inks.worked : inks.plain)
 /** The oldest asked for is drawn at this strength; a fresh one at full. */
 const faintest = 0.4
-
-/** `#RRGGBB` at an opacity, as the scene's `#AARRGGBB`. */
-export const alpha = (color: string, opacity: number) =>
-  `#${Math.round(Math.min(1, Math.max(0, opacity)) * 255)
-    .toString(16)
-    .padStart(2, "0")
-    .toUpperCase()}${color.slice(1)}`
 
 export interface SpotLayout {
   /** Hz across one pixel of the pane, at the zoom it last reported. */
@@ -163,6 +154,8 @@ export interface SpotLayout {
   fontFamily?: string
   /** What a click sends, with the annotation's id naming the station. */
   event: string
+  /** The scope's colours, from the pane's theme. */
+  palette: ScopePalette
 }
 
 const size = 12,
@@ -208,6 +201,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
   // On the part's edge, past the axis lying over it, moved [dy] down the screen.
   const edge = (dy = 0) => (down ? `waterfall${px(layout.clear + dy)}` : `spectrum:bottom${px(dy - layout.clear)}`)
   const budget = layout.layers ?? 512
+  const inks = layout.palette.spots
   for (const s of [...spots].sort((a, b) => rank(a) - rank(b))) {
     const hz = Math.round(s.khz * 1000),
       half = ((widthOf(s) + gap) / 2) * layout.hzPerPx
@@ -233,12 +227,12 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
       padding,
       radius: 3,
       ...(layout.fontFamily ? { fontFamily: layout.fontFamily } : {}),
-      color: alpha(ink(s), opacity),
-      background: alpha(scopeBackground, 0.7),
-      borderColor: alpha(ink(s), opacity * 0.6),
+      color: alpha(ink(s, inks), opacity),
+      background: inks.box,
+      borderColor: alpha(ink(s, inks), opacity * 0.6),
       borderWidth: 1,
       borderEdges: "near",
-      ...(s.icon ? { icon: { name: s.icon, color: alpha(s.iconColor ?? ink(s), opacity) } } : {}),
+      ...(s.icon ? { icon: { name: s.icon, color: alpha(s.iconColor ?? ink(s, inks), opacity) } } : {}),
       ...(lane < 0 ? { collapsed: true } : {}),
       event: layout.event,
     })
@@ -251,7 +245,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
         x2: `freq:${hz + heard[1]}`,
         y: edge(-2),
         y2: edge(2),
-        fill: alpha(ink(s), opacity * 0.35),
+        fill: alpha(ink(s, inks), opacity * 0.35),
       })
     }
     // From the part's edge to the box's edge nearer it.
@@ -262,7 +256,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
       y: edge(),
       y2: down ? `waterfall+${offset}px` : `${layout.from ?? "spectrum:bottom"}-${offset}px`,
       width: 3,
-      color: alpha(leader, opacity * 0.7),
+      color: alpha(inks.leader, opacity * 0.7),
     })
     layers.push({
       id: `dot:${s.key ?? s.call}`,
@@ -272,7 +266,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
       y: edge(-3),
       y2: edge(3),
       radius: 3,
-      fill: alpha(ink(s), opacity),
+      fill: alpha(ink(s, inks), opacity),
     })
   }
   return { annotations, layers }

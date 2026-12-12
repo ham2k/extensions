@@ -17,7 +17,10 @@ import type {
 } from "@ham2k/extension-sdk"
 import { annotationsFor } from "../../../spots/ham2k-band-plan/src/plan.ts"
 import { createBandScope, type BandScopeHost } from "./band-scope.ts"
-import { noteSpots, scopeBackground, scopeSpots, spotMarks, type ScopeSpot } from "./spots.ts"
+import { instrumentColors, scopePalette } from "./palette.ts"
+import { noteSpots, scopeSpots, spotMarks, type ScopeSpot } from "./spots.ts"
+
+const palette = scopePalette(instrumentColors)
 
 const now = 1_800_000_000_000
 
@@ -53,13 +56,22 @@ const radio: PanelRadioState = {
 }
 
 const typography = { fontFamily: "RobotoMono", fontFamilyFallback: [], fontSize: 14, scaledFontSize: 14, fontWeight: 400, lineHeight: 1.2, letterSpacing: 0 }
+/** A light theme, so a scope drawn in the instrument's own dark colours shows up as wrong. */
+const theme = {
+  ...instrumentColors,
+  surface: "#FFFBFE",
+  onSurface: "#1C1B1F",
+  primary: "#6750A4",
+  secondary: "#625B71",
+  tertiary: "#7D5260",
+}
 const environment = {
   version: 1,
   width: 1000,
   height: 400,
   safeInsets: { left: 0, top: 0, right: 0, bottom: 0 },
   brightness: "dark",
-  colors: {},
+  colors: theme,
   typography: { body: typography, label: typography, title: typography, display: typography, mono: typography },
   locale: "en",
   textDirection: "ltr",
@@ -155,7 +167,7 @@ test("FT8 and FT4 spots draw no passband bar: they all share the band's window",
     { call: "K1FT4", khz: 14080, mode: "FT4", refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: false },
     { call: "K1JS8", khz: 14078, mode: "JS8", refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: false },
   ]
-  const ids = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4" }).layers.map((l) => l.id)
+  const ids = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette }).layers.map((l) => l.id)
   assert.deepEqual(
     ids.filter((id) => id.startsWith("passband:")),
     ["passband:K1JS8"],
@@ -209,7 +221,7 @@ test("on the axis, a dot marks each spot's frequency and a bar the stretch its m
     { call: "K1CW", khz: 14030, mode: "CW", refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: false },
     { call: "K1ANY", khz: 14060, refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: false },
   ]
-  const { layers } = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4" })
+  const { layers } = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette })
   const byId = (id: string) => layers.find((l) => l.id === id)
   // SSB is lower sideband on 40 m and upper on 20 m: the bar is where to listen, not the dial alone.
   assert.deepEqual([byId("passband:K1SSB")?.x, byId("passband:K1SSB")?.x2], ["freq:7197200", "freq:7200000"])
@@ -226,8 +238,8 @@ test("on the axis, a dot marks each spot's frequency and a bar the stretch its m
 
 test("a spot's box is the scope's own background, see-through, underlined in its colour rather than boxed in", () => {
   const spots: ScopeSpot[] = [{ call: "K1ABC", khz: 14030, refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: true }]
-  const [box] = spotMarks(spots, { hzPerPx: 100, lanes: 1, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4" }).annotations
-  assert.equal((box.background as string).slice(3), scopeBackground.slice(1))
+  const [box] = spotMarks(spots, { hzPerPx: 100, lanes: 1, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette }).annotations
+  assert.equal((box.background as string).slice(3), instrumentColors.surface.slice(1))
   assert.ok(parseInt((box.background as string).slice(1, 3), 16) < 255, "the signals under it still show")
   assert.deepEqual([box.borderEdges, box.borderWidth, (box.borderColor as string).slice(3)], ["near", 1, (box.color as string).slice(3)])
 })
@@ -238,7 +250,7 @@ test("when the lanes run out, something new keeps its place over the worked and 
     { call: "K9NEW", khz: 14030.1, refs: [], ageMinutes: 25, worked: false, isSelf: false, fresh: true },
     { call: "N0MID", khz: 14030.2, refs: [], ageMinutes: 5, worked: false, isSelf: false, fresh: false },
   ]
-  const marks = spotMarks(spots, { hzPerPx: 100, lanes: 2, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4" })
+  const marks = spotMarks(spots, { hzPerPx: 100, lanes: 2, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette })
   assert.deepEqual(
     marks.annotations.filter((a) => !a.collapsed).map((a) => a.id),
     ["spot:K9NEW", "spot:N0MID"],
@@ -259,6 +271,7 @@ test("a spot with no room for its label keeps its leader, dot and bar, its label
     from: "noise+10db",
     maxAgeMinutes: 30,
     event: "spot:k4",
+    palette,
   })
   const [shown, hidden] = annotations
   assert.equal(shown.collapsed, undefined)
@@ -280,7 +293,7 @@ test("spots stop where the layers a band scope takes run out, the best kept", ()
     isSelf: false,
     fresh: false,
   }))
-  const { layers } = spotMarks(spots, { hzPerPx: 100, lanes: 1, part: "spectrum", clear: 0, layers: 7, maxAgeMinutes: 30, event: "spot:k4" })
+  const { layers } = spotMarks(spots, { hzPerPx: 100, lanes: 1, part: "spectrum", clear: 0, layers: 7, maxAgeMinutes: 30, event: "spot:k4", palette })
   assert.ok(layers.length <= 7)
   assert.ok(layers.some((l) => l.id === "dot:K0AA") && !layers.some((l) => l.id === "dot:K9AA"), "the newest first")
 })
@@ -291,11 +304,11 @@ test("a spot whose bar no longer fits does not keep out a later one that needs n
     { call: "K2CW", khz: 14040, mode: "CW", refs: [], ageMinutes: 1, worked: false, isSelf: false, fresh: false },
     { call: "K3FT8", khz: 14074, mode: "FT8", refs: [], ageMinutes: 2, worked: false, isSelf: false, fresh: false },
   ]
-  const ids = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, layers: 5, maxAgeMinutes: 30, event: "spot:k4" }).layers.map((l) => l.id)
+  const ids = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, layers: 5, maxAgeMinutes: 30, event: "spot:k4", palette }).layers.map((l) => l.id)
   assert.ok(!ids.includes("dot:K2CW") && ids.includes("dot:K3FT8"), `K2CW's three layers do not fit; K3FT8's two do: ${ids}`)
 })
 
-test("spots take the Spots panel's colors: green for something new, its orange-brown for a multiplier, which wins", () => {
+test("spots take the Spots panel's colors: the theme's important one for something new or a multiplier", () => {
   const annotated = (notices: string[]) => ({ annotations: { worked: false, isSelf: false, notices } })
   const spots = scopeSpots(
     [
@@ -309,18 +322,18 @@ test("spots take the Spots panel's colors: green for something new, its orange-b
     now,
   )
   const ink = Object.fromEntries(
-    spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4" }).annotations.map((a) => [
+    spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette }).annotations.map((a) => [
       a.id,
       (a.color as string).slice(3),
     ]),
   )
-  assert.equal(ink["spot:K1BND"], "1AC81A")
-  assert.equal(ink["spot:K1MLT"], "FF8A4C")
+  assert.equal(ink["spot:K1BND"], instrumentColors.important.slice(1))
+  assert.equal(ink["spot:K1MLT"], instrumentColors.important.slice(1))
   // A new DXCC is about the call being typed: on a whole band it would light up most spots.
   assert.equal(ink["spot:K1DXC"], ink["spot:K1PLN"])
-  // A chasing program's verdict the operator is alerted to greens the call in the Spots panel; one
+  // A chasing program's verdict the operator is alerted to marks the call in the Spots panel; one
   // they are not, only orders the Chasing view.
-  assert.equal(ink["spot:K1PRK"], "1AC81A")
+  assert.equal(ink["spot:K1PRK"], instrumentColors.important.slice(1))
   assert.equal(ink["spot:K1QUT"], ink["spot:K1PLN"])
   assert.deepEqual(
     spots.map((s) => s.fresh),
@@ -328,12 +341,25 @@ test("spots take the Spots panel's colors: green for something new, its orange-b
   )
 })
 
+test("the scope draws in its pane's theme, and its spectrum and waterfall in the colors the form picks", async () => {
+  const { render } = harness([])
+  const scope = await render()
+  assert.deepEqual([scope.backgroundColor, scope.traceColor, scope.center?.spectrum?.color], [theme.surface, theme.primary, theme.primary])
+  assert.equal((await render({ trace: "secondary" })).traceColor, theme.secondary)
+  // The quietest stops stay near the surface, so the noise floor is the pane, not a purple speckle.
+  const standard = scope.waterfallColors!
+  assert.deepEqual([standard[0], standard.slice(2)], [theme.surface, ["#4B0082", "#0000FF", "#00C8FF", "#00FF60", "#FFFF00", "#FF2000"]])
+  const tertiary = (await render({ waterfall: "tertiary" })).waterfallColors!
+  assert.deepEqual([tertiary[0], tertiary[4]], [theme.surface, theme.tertiary])
+  assert.deepEqual((await render({ waterfall: "sepia" })).waterfallColors, scope.waterfallColors, "a style it does not know is the standard one")
+})
+
 test("older spots fade, and a source's icon comes with its call", () => {
   const spots: ScopeSpot[] = [
     { call: "K1NEW", khz: 14010, refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: false, icon: "pine-tree", iconColor: "#2E7D32" },
     { call: "K1OLD", khz: 14090, refs: [], ageMinutes: 30, worked: false, isSelf: false, fresh: false },
   ]
-  const [fresh, old] = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "waterfall", clear: 26, maxAgeMinutes: 30, event: "spot:k4" }).annotations
+  const [fresh, old] = spotMarks(spots, { hzPerPx: 100, lanes: 3, part: "waterfall", clear: 26, maxAgeMinutes: 30, event: "spot:k4", palette }).annotations
   assert.equal((fresh.color as string).slice(0, 3), "#FF")
   assert.ok(parseInt((old.color as string).slice(1, 3), 16) < 128, "the oldest asked for is drawn faint")
   assert.deepEqual(fresh.icon, { name: "pine-tree", color: "#FF2E7D32" })

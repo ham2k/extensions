@@ -27,7 +27,8 @@ import type {
   SuggestedQso,
 } from "@ham2k/extension-sdk"
 import { planLayers, planRow, type PlanDetail } from "./band-plan.ts"
-import { laneHeight, noteSpots, radioModeFor, scopeBackground, scopeSpots, spotId, spotMarks, suggestionFor, type ScopeSpot } from "./spots.ts"
+import { instrumentColors, scopePalette, SPECTRUM_STYLES, WATERFALL_STYLES, type ScopePalette, type SpectrumStyle, type WaterfallStyle } from "./palette.ts"
+import { laneHeight, noteSpots, radioModeFor, scopeSpots, spotId, spotMarks, suggestionFor, type ScopeSpot } from "./spots.ts"
 
 /** The host calls this panel makes, handed in so a test can stand in for them. */
 export interface BandScopeHost {
@@ -63,6 +64,10 @@ export interface Settings {
   spotLevel: number
   /** How much of the band plan is drawn. */
   plan: PlanDetail
+  /** The spectrum trace's colour: one of the theme's hues. */
+  trace: SpectrumStyle
+  /** The waterfall's colours: the classic purple to red, or one of the theme's hues. */
+  waterfall: WaterfallStyle
   /** The radio the pane shows, as `readRadio` takes it: absent for set A's, `B` for set B's, or a radio's id. */
   radio?: string
   /** An SDR or a Flex the radio is drawn through, by its id from `$core.scopes`; absent, the radio's own scope. */
@@ -99,6 +104,8 @@ export interface SceneOptions {
   settings?: Partial<Settings>
   views?: Record<string, RadioView>
   marks?: Record<string, Marks>
+  /** The scope's colours, from the pane's theme; the app's dark theme's where there is no environment. */
+  palette?: ScopePalette
 }
 const defaultSettings: Settings = {
   display: "both",
@@ -112,6 +119,8 @@ const defaultSettings: Settings = {
   age: 30,
   spotLevel: 30,
   plan: "modes",
+  trace: "primary",
+  waterfall: "standard",
 }
 
 const choices = (values: number[], label: (value: number) => string) => values.map((value) => ({ value, label: label(value) }))
@@ -198,6 +207,31 @@ const form: (DescribedField | FormHeader)[] = [
   { type: "field", fieldType: "select", key: "rows", label: "Waterfall rows a second", value: 10, options: choices([2, 5, 10, 15, 20, 30], String) },
   {
     type: "field",
+    fieldType: "select",
+    key: "trace",
+    label: "Spectrum colors",
+    value: "primary",
+    options: [
+      { value: "primary", label: "The theme's primary color" },
+      { value: "secondary", label: "The theme's secondary color" },
+      { value: "tertiary", label: "The theme's tertiary color" },
+    ],
+  },
+  {
+    type: "field",
+    fieldType: "select",
+    key: "waterfall",
+    label: "Waterfall colors",
+    value: "standard",
+    options: [
+      { value: "standard", label: "Standard (purple to red)" },
+      { value: "primary", label: "The theme's primary color" },
+      { value: "secondary", label: "The theme's secondary color" },
+      { value: "tertiary", label: "The theme's tertiary color" },
+    ],
+  },
+  {
+    type: "field",
     fieldType: "number",
     key: "waterfallRef",
     label: "Waterfall reference level (dB)",
@@ -246,6 +280,8 @@ export function settingsFrom(config: Record<string, JSONValue>): Settings {
     age: [10, 30, 60].includes(numberIn(config.age) ?? 0) ? numberIn(config.age)! : defaultSettings.age,
     spotLevel: clamp(numberIn(config.spotLevel) ?? defaultSettings.spotLevel, -60, 120),
     plan: config.plan === "none" || config.plan === "edges" || config.plan === "all" ? config.plan : defaultSettings.plan,
+    trace: SPECTRUM_STYLES.includes(config.trace as SpectrumStyle) ? (config.trace as SpectrumStyle) : defaultSettings.trace,
+    waterfall: WATERFALL_STYLES.includes(config.waterfall as WaterfallStyle) ? (config.waterfall as WaterfallStyle) : defaultSettings.waterfall,
     ...radioFrom(config),
     ...(typeof config.scope === "string" && config.scope ? { scope: config.scope } : {}),
   }
@@ -271,8 +307,6 @@ function passband(mode: string | null | undefined): [number, number] | null {
   return null
 }
 
-const cyan = "#2EC5F0"
-
 function radioScene(
   radio: PanelRadioState | null,
   settings: Settings,
@@ -281,6 +315,7 @@ function radioScene(
   visible: boolean,
   compact: boolean,
   marks: Marks | undefined,
+  palette: ScopePalette,
 ): PanelScene {
   const id = radio?.id ?? ""
   const prefix = multiple ? `${encodeURIComponent(id)}-` : ""
@@ -313,33 +348,33 @@ function radioScene(
     fps: settings.fps,
     waterfallSpeed: view.rows ?? settings.rows,
     follow: 0.15,
-    backgroundColor: scopeBackground,
-    traceColor: "#3FD0F0",
-    fillColor: "#CC3FD0F0",
-    fillColorBottom: "#B3104A5C",
-    gridColor: "#2A3446",
+    backgroundColor: palette.background,
+    traceColor: palette.trace.line,
+    fillColor: palette.trace.fill,
+    fillColorBottom: palette.trace.fillBottom,
+    gridColor: palette.grid,
     gridDashed: true,
     // Both axes lie over the picture, which keeps all its room: the frequency axis, the strip a
     // drag zooms on, across the waterfall's head, and the levels down the right, styled alike.
     scale: {
       over: "waterfall",
       gap: 26,
-      background: "#151B26",
-      borderTop: { color: "#2A3446", width: 1 },
-      borderBottom: { color: "#2A3446", width: 1 },
-      labels: { color: "#8FA3B8", size: 12, offset: 8 },
-      ticks: { color: "#8FA3B8", width: 1, offset: 0, length: 5 },
+      background: palette.scale.background,
+      borderTop: { color: palette.scale.border, width: 1 },
+      borderBottom: { color: palette.scale.border, width: 1 },
+      labels: { color: palette.scale.ink, size: 12, offset: 8 },
+      ticks: { color: palette.scale.ink, width: 1, offset: 0, length: 5 },
     },
     levelScale: { over: true, side: "end" },
-    // 30 dB from the waterfall's floor: the noise a navy speckle, a signal 10 dB over it blue to cyan,
-    // 20 dB over it green.
+    // 30 dB from the waterfall's floor: in the standard colours the noise stays at the pane's
+    // surface, a signal 10 dB over it purple to blue, 20 dB over it cyan to green.
     waterfallFloor: waterfallFloorDb - settings.waterfallRef,
     waterfallRange: 30,
-    waterfallColors: ["#000000", "#00004A", "#0000FF", "#00C8FF", "#00FF60", "#FFFF00", "#FF2000"],
+    waterfallColors: palette.waterfall,
     center: hasFrequency
       ? {
-          spectrum: { color: cyan, width: 4 },
-          waterfall: { color: cyan, width: 4 },
+          spectrum: { color: palette.tuned.line, width: 4 },
+          waterfall: { color: palette.tuned.line, width: 4 },
         }
       : {},
     overlays: band
@@ -347,7 +382,7 @@ function radioScene(
           {
             from: band[0],
             to: band[1],
-            spectrum: { fill: "#262EC5F0", color: "#992EC5F0" },
+            spectrum: { fill: palette.tuned.passband, color: palette.tuned.passbandEdge },
           },
         ]
       : [],
@@ -394,6 +429,7 @@ export function scene(radio: PanelRadioState | null, options: SceneOptions = {},
       ? options.selection!
       : (radio?.id ?? "")
   const settings = { ...defaultSettings, ...options.settings }
+  const palette = options.palette ?? scopePalette(instrumentColors, settings.waterfall, settings.trace)
   const panes = radios.map((receiver) =>
     radioScene(
       receiver,
@@ -403,6 +439,7 @@ export function scene(radio: PanelRadioState | null, options: SceneOptions = {},
       selected === "both" || selected === (receiver?.id ?? ""),
       selected === "both",
       options.marks?.[receiver?.id ?? ""],
+      palette,
     ),
   )
   return {
@@ -505,7 +542,7 @@ async function marksFor(
   settings: Settings,
   view: RadioView,
   nowMillis: number,
-  { width, height, fontFamily }: { width: number; height: number; fontFamily?: string },
+  { width, height, fontFamily, palette }: { width: number; height: number; fontFamily?: string; palette: ScopePalette },
 ): Promise<{ marks: Marks; spots: ScopeSpot[] }> {
   const none = { marks: { annotations: [], layers: [] }, spots: [] }
   const shownHz = view.span ?? sweepWidth(radio)
@@ -529,6 +566,7 @@ async function marksFor(
     window: [Math.min(...edges, dial - reach, sweep[0]), Math.max(...edges, dial + reach, sweep[1])],
     most: 64,
     height,
+    palette,
   })
   const board = settings.spots ? ((await ctx.getSpots?.({ filter: "sources", band, maxAgeMinutes: settings.age })) ?? []) : []
   const spots = [...(settings.notes ? noteSpots(said) : []), ...scopeSpots(board, nowMillis)]
@@ -552,6 +590,7 @@ async function marksFor(
     maxAgeMinutes: settings.age,
     ...(fontFamily ? { fontFamily } : {}),
     event: `spot:${encodeURIComponent(radio.id ?? "")}`,
+    palette,
   })
   return { marks: { annotations, layers: [...plan, ...layers] }, spots }
 }
@@ -611,6 +650,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
       const selected =
         (view.selection === "both" && shown.length === 2) || shown.some((receiver) => receiver?.id === view.selection) ? view.selection : radio?.id
       const visible = shown.filter((receiver) => selected === "both" || receiver?.id === selected)
+      const palette = scopePalette(args.environment?.colors ?? instrumentColors, settings.waterfall, settings.trace)
       const marks: Record<string, Marks> = {}
       // Filled whole, then swapped in: a click arriving while a receiver's spots are still being
       // fetched finds the table the last render drew, not an empty one.
@@ -626,6 +666,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
             width,
             height,
             fontFamily,
+            palette,
           })
           marks[receiver.id] = found.marks
           const byId = new Map(found.spots.map((spot) => [spotId(spot), spot]))
@@ -633,7 +674,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
         }
       }
       view.spots = spots
-      return { kind: "scene", scene: scene(radio, { ...view, settings, marks }, available) }
+      return { kind: "scene", scene: scene(radio, { ...view, settings, marks, palette }, available) }
     },
     async onEvent(args) {
       const { action, value, text } = args.event

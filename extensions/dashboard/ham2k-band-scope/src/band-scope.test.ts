@@ -104,7 +104,7 @@ test("the scope is all the pane shows: its settings are behind the gear, with no
   assert.deepEqual(
     descriptor.form!.map((field) => ("key" in field ? field.key : "title" in field ? field.title : field.type)),
     // The radio, the view and the spots up front; what the scope draws and asks of the radio folded under a heading.
-    ["radio", "scope", "display", "spots", "notes", "age", "spotLevel", "plan", "Band Scope Settings", "floor", "average", "fps", "rows", "waterfallRef", "speed"],
+    ["radio", "scope", "display", "spots", "notes", "age", "spotLevel", "plan", "Band Scope Settings", "floor", "average", "fps", "rows", "trace", "waterfall", "waterfallRef", "speed"],
   )
   // One list names the radio being logged on and every radio of the station, in the app's words. A
   // settings row shows a field's description and never its chosen value, so each says what is

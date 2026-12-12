@@ -101,18 +101,22 @@ test("the panel lists more calls than the line offers, likeliest first", async (
   assert.deepEqual(shown.slice(0, 4), ["K1ABC", "K1AX", "K1A", "K1AB"])
 })
 
-// The panel reads a call the way the line under the call info does, so the
-// operator never has to learn two codes.
-test("a dupe is red and struck through, a mult is orange and bold, the call typed is green and bold, one worked here is bold", async () => {
+// The panel reads a call the way the line under the call info does, in the
+// theme's colors by name, so the operator never has to learn two codes and a
+// theme recolors both alike.
+test("a dupe is red and struck through, a mult and the call typed are important and bold, one worked here is bold", async () => {
   const { scene } = await render(contest, "K1A")
   const dupe = callLayer(scene, "K1ABC")
-  assert.equal(dupe.text.color, "#BB0000")
+  assert.equal(dupe.text.color, "error")
   assert.equal(dupe.text.fontWeight, 400, "a dupe's red and strike say it; bold is kept for the call typed")
   assert.ok(scene.layers.some((layer: { id: string }) => layer.id === `c${calls(scene).indexOf("K1ABC")}-strike`))
-  assert.deepEqual([callLayer(scene, "K1AX").text.color, callLayer(scene, "K1AX").text.fontWeight], ["#C2500F", 700])
-  assert.deepEqual([callLayer(scene, "K1A").text.color, callLayer(scene, "K1A").text.fontWeight], ["#1AA01A", 700])
-  assert.deepEqual([callLayer(scene, "K1AB").text.color, callLayer(scene, "K1AB").text.fontWeight], ["#111111", 400])
-  assert.equal(scene.layers.filter((layer: { id: string }) => layer.id.endsWith("-strike")).length, 1, "only the dupe is struck")
+  assert.deepEqual([callLayer(scene, "K1AX").text.color, callLayer(scene, "K1AX").text.fontWeight], ["important", 700])
+  assert.deepEqual([callLayer(scene, "K1A").text.color, callLayer(scene, "K1A").text.fontWeight], ["important", 700])
+  assert.deepEqual([callLayer(scene, "K1AB").text.color, callLayer(scene, "K1AB").text.fontWeight], ["onSurface", 400])
+  const strikes = scene.layers.filter((layer: { id: string }) => layer.id.endsWith("-strike"))
+  assert.equal(strikes.length, 1, "only the dupe is struck")
+  // Artwork takes no names: the strike is drawn in the theme's red as told.
+  assert.match(strikes[0].svg, /fill="#BB0000"/)
 })
 
 // `scoreCandidates` rejects more than twenty calls: thirty shown must be asked
@@ -169,8 +173,8 @@ test("each letter is green where the call adds one", async () => {
     scene.layers
       .filter((layer: { id: string }) => layer.id.startsWith(`c${calls(scene).indexOf(call)}-call-`))
       .map((layer: { text: { literal: string; color: string } }) => [layer.text.literal, layer.text.color])
-  assert.deepEqual(runs("K1AB"), [["K1A", "#111111"], ["B", "#00B400"]])
-  assert.deepEqual(runs("K1ABC"), [["K1A", "#BB0000"], ["BC", "#00B400"]], "a dupe's typed letters stay red")
+  assert.deepEqual(runs("K1AB"), [["K1A", "onSurface"], ["B", "suggestion.added"]])
+  assert.deepEqual(runs("K1ABC"), [["K1A", "error"], ["BC", "suggestion.added"]], "a dupe's typed letters stay red")
 })
 
 // A tap is a pick, as from the line: the call changes and the exchange the
@@ -233,7 +237,7 @@ test("after a tap the panel keeps the list it was picked from, the pick marked, 
   await pick("K1AB")
   const after = (await render(contest, "K1AB")).scene
   assert.deepEqual(calls(after), before)
-  assert.equal(callLayer(after, "K1AB").text.color, "#1AA01A", "the pick reads as the call the field holds")
+  assert.equal(callLayer(after, "K1AB").text.color, "important", "the pick reads as the call the field holds")
   assert.equal(after.layers.find((layer: { id: string }) => layer.id === `c${calls(after).indexOf("K1AB")}-call-1`)?.text.literal, "B", "its letters still against the text typed")
   const typedOver = (await render(contest, "W1AW")).scene
   assert.equal(typedOver.controls[0].label, "No calls match W1AW", "anything else typed leaves the held list for a search of its own")

@@ -7,24 +7,15 @@
 // and the windows and frequencies known for something, veiled with a boxed label. What the band
 // plan says comes from whoever says it (`ctx.getBandAnnotations`), the band-plan extension first.
 import type { HeldBandAnnotation, PanelSceneSpectrumLayer } from "@ham2k/extension-sdk"
-import { alpha } from "./spots.ts"
+import { alpha, type ScopePalette } from "./palette.ts"
 
 /** How much of the plan the scope draws: each level adds to the one before. */
 export type PlanDetail = "none" | "edges" | "modes" | "all"
 
-/** One grey for the license levels' labels and lines. */
-const planInk = "#B8C4D0"
-/** The band's edges and its modes' boundaries, the lines that matter most: the barrier's yellow. */
-const boundaryInk = "#FFD400"
-/** A mode's label: dark, on a light gold tag. */
-const modeTag = "#F2DC8C",
-  modeInk = "#2B2410"
-/** A window's or a marker's: a light veil over the stretch of the spectrum it covers, its label on a dark grey box. */
-const placeInk = "#FFFFFF"
-const labelBox = "#3A4250",
-  labelInk = "#E8EEF4"
-/** Out of band: a light see-through tint, so what is heard there still shows. */
-const outside = "#D0D6DE"
+// The colours are the pane's theme's (`ScopePalette.plan`): one ink for the license levels' labels
+// and lines; the warning hue for the band's edges and its modes' boundaries, the lines that matter
+// most, and a mode's label dark on a light tag of it; a window's or a marker's veil over the stretch
+// it covers, its label on a box; and out of band a see-through veil, so what is heard there still shows.
 
 /**
  * The first of [layers] that make up whole items, up to [most]: a box without its text, or a tag
@@ -59,6 +50,8 @@ export interface PlanLayout {
   most: number
   /** The pane's height in pixels: the edges' stripes are drawn to it, so they keep their slant. */
   height: number
+  /** The scope's colours, from the pane's theme. */
+  palette: ScopePalette
 }
 
 /** A label's row height, and its size. */
@@ -81,13 +74,13 @@ const tagLength = 56
  * [barrier] pixels wide and [height] tall.
  */
 const barrier = 3
-const stripes = (height: number) => {
+const stripes = (height: number, ink: ScopePalette["plan"]) => {
   const tall = Math.max(1, Math.ceil(height))
   const slants = Array.from(
     { length: Math.ceil(tall / 8) + 1 },
     (_, i) => `<polygon points="0,${i * 8} ${barrier},${i * 8 - barrier} ${barrier},${i * 8 + 4 - barrier} 0,${i * 8 + 4}"/>`,
   )
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${barrier} ${tall}" preserveAspectRatio="none"><rect width="${barrier}" height="${tall}" fill="${boundaryInk}"/><g fill="#111111">${slants.join("")}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${barrier} ${tall}" preserveAspectRatio="none"><rect width="${barrier}" height="${tall}" fill="${ink.boundary}"/><g fill="${ink.stripe}">${slants.join("")}</g></svg>`
 }
 
 const tag = (ink: string, opacity: number, solid = 0) =>
@@ -109,6 +102,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
   const seen = (from: number, to = from) => to >= lo && from <= hi
   const row = (n: number, dy = 0) => `${layout.top}+${2 + n * planRow + dy}px`
   const layers: PanelSceneSpectrumLayer[] = []
+  const ink = layout.palette.plan
 
   // The band's edges: a heavy line where it starts and ends, and a veil over what lies outside.
   const runs: [number, number][] = []
@@ -126,7 +120,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       kind: "rect",
       x: `freq:${Number.isFinite(from) ? from : 0}`,
       x2: `freq:${Number.isFinite(to) ? to : hi * 2}`,
-      fill: alpha(outside, 0.14),
+      fill: alpha(ink.outside, 0.1),
     })
   }
   const edges = [...new Set(runs.flat())]
@@ -136,7 +130,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       kind: "svg",
       x: `freq:${at}-${barrier / 2}px`,
       x2: `freq:${at}+${barrier / 2}px`,
-      svg: stripes(layout.height),
+      svg: stripes(layout.height, ink),
     })
   }
   if (detail === "edges") return wholeItems(layers, layout.most)
@@ -155,8 +149,8 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
     // Where a level's privileges stop at, or under the label of, a mode's start or the band's edge,
     // that wider boundary says enough.
     if (end && boundaries.some((b) => b >= span[0] - px(labelInset) && b <= span[1])) return
-    const ink = kind === "mode" ? boundaryInk : alpha(planInk, 0.6)
-    if (!edges.includes(at)) layers.push({ id: `plan:${kind}:${id}`, kind: "line", x: `freq:${at}`, width: 2, color: ink })
+    const line = kind === "mode" ? ink.boundary : alpha(ink.ink, 0.6)
+    if (!edges.includes(at)) layers.push({ id: `plan:${kind}:${id}`, kind: "line", x: `freq:${at}`, width: 2, color: line })
     // The first row where the label clears the rest: the modes', drawn first, take the top one
     // unless two starts lie closer than a label's width.
     const lane = taken.findIndex((spans) => spans.every(([a, b]) => span[1] <= a || span[0] >= b))
@@ -170,7 +164,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       y: row(lane, -2),
       y2: row(lane + 1, -1),
       // A mode's tag holds solid under its text, so the dark ink stays readable, then fades.
-      svg: kind === "mode" ? tag(modeTag, 0.95, (labelInset + [...text].length * labelSize * 0.62) / long) : tag(planInk, 0.45),
+      svg: kind === "mode" ? tag(ink.modeTag, 0.95, (labelInset + [...text].length * labelSize * 0.62) / long) : tag(ink.ink, 0.25),
     })
     layers.push({
       id: `plan:${kind}-label:${id}`,
@@ -180,7 +174,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       text,
       size: labelSize,
       weight: 700,
-      color: kind === "mode" ? modeInk : planInk,
+      color: kind === "mode" ? ink.modeInk : ink.ink,
     })
   }
   const boundaries = [...edges, ...modes.map((a) => a.fromHz)]
@@ -205,7 +199,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
 
   // The windows and the markers: a veil over what each covers, from the top of the picture to its
   // bottom, and its label on a colored box at the top, lower down only where the row is taken.
-  const place = (id: string, from: number, to: number, text: string, box: string) => {
+  const place = (id: string, from: number, to: number, text: string, box: string | undefined) => {
     layers.push({
       id: `plan:area:${id}`,
       kind: "rect",
@@ -213,7 +207,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       x2: from === to ? `freq:${to}+1px` : `freq:${to}`,
       y: "spectrum",
       y2: "spectrum:bottom",
-      fill: alpha(placeInk, 0.1),
+      fill: alpha(ink.place, 0.08),
     })
     // Centred on what it covers, on a box as wide as that or, where the text does not fit, as the
     // text: in Hz at the zoom the pane last reported, which a zoom's commit lays out again.
@@ -232,7 +226,7 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       x2: fits ? `freq:${to}` : `freq:${middle}+${half}px`,
       y: row(lane),
       y2: row(lane, boxHeight),
-      fill: box,
+      fill: box ?? ink.labelBox,
     })
     layers.push({
       id: `plan:place:${id}`,
@@ -243,12 +237,12 @@ export function planLayers(annotations: HeldBandAnnotation[], detail: PlanDetail
       text,
       size: placeSize,
       weight: 500,
-      color: labelInk,
+      color: box ? ink.labelInkOnColor : ink.labelInk,
     })
   }
   const known = shown.filter((a) => a.type === "known").sort((a, b) => importanceRank[a.importance] - importanceRank[b.importance])
   for (const [i, a] of known.entries()) {
-    if (seen(a.fromHz, toOf(a))) place(`${a.source}:${a.key ?? i}`, a.fromHz, toOf(a), a.label ?? "", a.color ?? labelBox)
+    if (seen(a.fromHz, toOf(a))) place(`${a.source}:${a.key ?? i}`, a.fromHz, toOf(a), a.label ?? "", a.color)
   }
   return wholeItems(distinct(layers), layout.most)
 }
