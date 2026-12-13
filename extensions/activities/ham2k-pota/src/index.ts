@@ -621,9 +621,13 @@ interface POTAApiSpot {
   comments: string
   source: string
   count: number
+  /// The n-fer's other parks, all in `locationDesc` (POTA refuses an n-fer
+  /// spread over areas): a comma-separated string, null on a one-park spot.
+  otherReferences?: string | string[] | null
 }
 
-/// One POTA server's activator spots, QRT spots dropped.
+/// One POTA server's activator spots, QRT spots dropped. An n-fer is one
+/// spot carrying every park, so a hunter who picks it logs them all.
 async function fetchSpotsFrom(api: string): Promise<Spot[]> {
   const response = await host.fetch(`${api}/spot/activator`)
   if (response.status !== 200) throw new Error(`POTA API returned HTTP ${response.status}`)
@@ -633,16 +637,21 @@ async function fetchSpotsFrom(api: string): Promise<Spot[]> {
     .filter((spot) => !spot.comments?.match(/QRT/i))
     .map((spot) => {
       const freq = parseFloat(spot.frequency)
+      // A malformed entry is skipped, not trusted: one throw here empties
+      // the whole board, not just this spot.
+      const listed: unknown[] = Array.isArray(spot.otherReferences) ? spot.otherReferences : typeof spot.otherReferences === 'string' ? spot.otherReferences.split(',') : []
+      const others = listed.filter((r): r is string => typeof r === 'string').map((r) => r.trim()).filter((r) => r)
+      const references = [...new Set([spot.reference, ...others])]
       return {
         their: { call: spot.activator },
         freq: freq || undefined,
         band: freq ? bandForFrequency(freq) : undefined,
         mode: spot.mode,
-        refs: [{ ref: spot.reference, type: HUNTING_TYPE, ...(spot.locationDesc ? { location: spot.locationDesc } : {}) }],
+        refs: references.map((ref) => ({ ref, type: HUNTING_TYPE, ...(spot.locationDesc ? { location: spot.locationDesc } : {}) })),
         spot: {
           timeInMillis: Date.parse(spot.spotTime + 'Z'),
           source: 'pota',
-          label: `${spot.reference}: ${[simplifyStates(spot.locationDesc), spot.name].filter((x) => x).join(' • ')}`,
+          label: `${references.join(' ')}: ${[simplifyStates(spot.locationDesc), spot.name].filter((x) => x).join(' • ')}`,
           sourceInfo: {
             source: spot.source,
             id: spot.spotId,
@@ -743,15 +752,57 @@ async function postSpotToPOTA(
   return { ok: false, message: posted > 0 ? `${message} ${t('alreadyPosted', { count: posted })}` : message }
 }
 
+/// The `{country}-{state}` areas a park can be spotted in: the one its
+/// activator picked, every one its park spans, or none when its location is
+/// unknown.
+function spottableAreas(ref: Ref): string[] {
+  const areas = areasOf(typeof ref.location === 'string' ? ref.location : undefined)
+  const state = typeof ref.state === 'string' ? ref.state : undefined
+  const picked = areas.length > 1 && state ? areas.filter((area) => area.split('-')[1] === state) : []
+  return picked.length > 0 ? picked : areas
+}
+
+/// The parks one spot can carry, with the one area they share. POTA refuses
+/// an n-fer whose parks lie in different areas, so the first park leads and a
+/// park not confirmed to share an area with those before it — another area,
+/// or a location unknown on either side — is [leftOut]. `locationDesc` is
+/// named only when exactly one area remains.
+function spotParks(refs: Ref[]): { refs: Ref[]; leftOut: Ref[]; locationDesc?: string } {
+  const group: Ref[] = []
+  const leftOut: Ref[] = []
+  let shared: string[] = []
+  for (const ref of refs) {
+    const areas = spottableAreas(ref)
+    const narrowed = group.length === 0 ? areas : shared.filter((area) => areas.includes(area))
+    if (group.length > 0 && narrowed.length === 0) {
+      leftOut.push(ref)
+      continue
+    }
+    shared = narrowed
+    group.push(ref)
+  }
+  return { refs: group, leftOut, locationDesc: shared.length === 1 ? shared[0] : undefined }
+}
+
 /// Why POTA did not take the spot, or `undefined` when it did. The server's
 /// own words ride along with the status, since they are what tells a refused
 /// call or park from an outage — cut short, so a proxy's HTML error page does
 /// not bury the rest of the message.
+///
+/// An n-fer whose parks share one known area names the others in
+/// `otherReferences`, with that area. Any other spot carries only the first
+/// park, in the shape a server without n-fers takes, since an n-fer of
+/// unconfirmed area risks POTA refusing it and posting nothing. Whenever the
+/// spot carries fewer parks than the operation has, its comments list them
+/// all as `N-fer: …`, so a hunter still learns of every one.
 async function postOneSpotToPOTA(
   { api, activator, spotter, freq, mode, refs, comment, appName }: { api: string; activator: string; spotter: string; freq: number; mode?: string; refs: Ref[]; comment?: string; appName?: string },
   t: ReturnType<typeof tFor>,
 ): Promise<string | undefined> {
-  const refComment = refs.length > 1 ? `${refs.length}-fer: ${refs.map((r) => r.ref).join(' ')}` : ''
+  const parks = spotParks(refs)
+  const nfer = parks.refs.length > 1 && parks.locationDesc !== undefined
+  const carried = nfer ? parks.refs : refs.slice(0, 1)
+  const refComment = carried.length < refs.length ? `${refs.length}-fer: ${refs.map((r) => r.ref).join(' ')}` : ''
   try {
     const response = await host.fetch(`${api}/spot`, {
       method: 'POST',
@@ -760,7 +811,8 @@ async function postOneSpotToPOTA(
         activator,
         spotter,
         frequency: freq,
-        reference: refs[0].ref,
+        reference: carried[0].ref,
+        ...(nfer ? { otherReferences: carried.slice(1).map((r) => r.ref), locationDesc: parks.locationDesc } : {}),
         mode: mode ?? 'SSB',
         source: appName ?? 'Ham2K Logger',
         comments: [comment, refComment].filter((x) => x).join(' '),
