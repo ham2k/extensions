@@ -1,0 +1,54 @@
+{
+  "key": "ham2k-usi",
+  "name": "USI: US Islands",
+  "shortName": "USI",
+  "version": "0.1.0",
+  "description": "Activate and chase islands in the US states and territories, and work toward the USI awards",
+  "category": "activity",
+  "icon": "island",
+  "accentColor": "#1B8A9A",
+  "api": 9,
+  "keywords": [
+    "islands",
+    "usi",
+    "us islands",
+    "activation",
+    "hunting",
+    "awards"
+  ],
+  "hooks": [
+    "activity",
+    "adifFields",
+    "adifImport",
+    "chasing",
+    "dataFile",
+    "export",
+    "ref:usIslands",
+    "ref:usIslandsActivation",
+    "scoring"
+  ],
+  "domains": [
+    "usislands.org"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "USI: Islas de EE. UU.",
+      "description": "Activa y caza islas en los estados y territorios de EE. UU., y avanza hacia los diplomas USI",
+      "keywords": [
+        "islas",
+        "activación",
+        "diplomas"
+      ]
+    }
+  }
+}

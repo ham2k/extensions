@@ -73,6 +73,22 @@ band map, a contest map and Logbook of the World uploads:
   check a PIN short of posting a spot, so the account's test only says the
   two are filled in.
 
+- **`ham2k-usi`** — the [US Islands Awards Program](https://usislands.org),
+  islands in the US states and territories, written for the catalog from the
+  program's own [rules](https://usislands.org/rules-and-program-information/)
+  and [awards](https://usislands.org/awards/). Its ref types, `usIslands` and
+  `usIslandsActivation`, are new and permanent in the same way. A designation is a
+  state, a number and, once the island is qualified, a letter for lake, shore
+  or river (`NY011R`); the number is the island, so every hook keys on it and
+  stores the letter USI's list gives. The app downloads that list
+  (`USI Flat List.txt`) as a data file for the names; the positions and the
+  letters are bundled in `src/islands.json`, written by
+  `scripts/update-islands.mjs` from the list and USI's Google Earth file,
+  which no data file can read. USI has no spot feed and records no
+  activations, so there are no spots and no upload. The awards a chaser
+  works toward — the Honor Roll, Worked All States Islands, W-ten — are
+  tallies of one chasing program, the islands hunted.
+
 - **`ki2d-hrwbota`** — [Ham Radio Workbenches On The Air](https://hrwbota.com),
   a three-hour event of hosts on the air from their workbenches, against its
   own tracker (`tracker.hrwbota.com`, whose `docs/spotting-api.md` is the
