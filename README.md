@@ -23,21 +23,21 @@ webhooks, and HamAlert's alerts.
 
 ## What is here
 
-120 extensions, grouped by the manifest's own `category`:
+121 extensions, grouped by the manifest's own `category`:
 
 | directory | manifest `category` | n | of which |
 |---|---|--:|---|
 | `extensions/activities/` | `activity` | 21 | 18 ported built-ins, 3 new programs |
-| `extensions/contests/` | `contest` | 74 | 14 ported built-ins, 6 new contests, 49 QSO party events, 5 park events |
+| `extensions/contests/` | `contest` | 75 | 14 ported built-ins, 7 new contests, 49 QSO party events, 5 park events |
 | `extensions/awards/` | `award` | 2 | 2 new award checklists |
 | `extensions/lookups/` | `lookup` | 8 | 5 ported built-ins, 2 offline callsign sets, Partial Calls |
 | `extensions/spots/` | `spots` | 7 | 1 ported built-in, 6 new spotting sources |
 | `extensions/dashboard/` | `dashboard` | 7 | 1 ported built-in, 3 new panels, 3 SVG reference panels |
 | `extensions/integrations/` | `integration` | 2 | 1 new integration, Logbook of the World uploads |
-| **total** | | **120** | **39 ported, 78 new, 3 SVG reference panels** |
+| **total** | | **121** | **39 ported, 79 new, 3 SVG reference panels** |
 
-The 39 are the app's own extensions, ported one for one. The 78 are new:
-three activity programs, six contests and events the app has never shipped
+The 39 are the app's own extensions, ported one for one. The 79 are new:
+three activity programs, seven contests and events the app has never shipped
 separately, five state-park
 events, six spotting sources, two award programs, Worked All States and
 DXCC checklists, two offline callsign sets, Partial Calls, a rate chart, a
@@ -158,6 +158,23 @@ band map, a contest map and Logbook of the World uploads:
   and multipliers count once per mode, and only 36 of the 48 hours score, as
   Sweepstakes counts its 24. Locations are suggested from
   [Super Check History](https://supercheckhistory.com/)'s call history file.
+
+- **`ham2k-9a-dx`** — the [9A DX Contest](https://9adx-contest.com/rules.php),
+  the Croatian Amateur Radio Association's CW and SSB contest on the third
+  full weekend of December, new here, from the sponsor's English rules and
+  the Croatian text at [hamradio.hr](https://www.hamradio.hr/9a-dx-contest/),
+  which settles what the English leaves open: the night bonus is 2 points more
+  per contact from 2300 Saturday to 0500 Sunday, and stations count once per
+  band and mode, as the multipliers do. Its ref type, `9a-dx`, is new and
+  permanent. A 9A station sends its licence-plate area (34 "counties"),
+  anyone else an ITU zone, and the field the operator copies into follows
+  the call. Counties, ITU zones and DXCC/WAE countries multiply per band and
+  mode; a 9A station counts for its county and 9A, and no zone, as it sends
+  none. The rules name no Cabrillo contest name; `CONTEST: 9A-DX` is the
+  name Super Check History files the contest under, not yet checked against
+  the sponsor's log robot. Cabrillo has no two-band
+  category either, so a two-band entry claims no band and names its two on
+  the SOAPBOX. Counties are suggested from Super Check History's file.
 
 - **`ki2d-ssb-sprint`** — the [North American SSB Sprint](https://ssbsprint.com),
   four hours on 20, 40 and 80m, written for the catalog from the sponsor's

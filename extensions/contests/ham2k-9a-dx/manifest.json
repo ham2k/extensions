@@ -1,0 +1,66 @@
+{
+  "key": "ham2k-9a-dx",
+  "name": "9A DX Contest",
+  "shortName": "9A DX",
+  "version": "0.1.0",
+  "description": "Work Croatia and the world on CW and SSB: Croatian counties, ITU zones and countries on every band and mode; third full weekend of December",
+  "category": "contest",
+  "icon": "earth",
+  "accentColor": "#E1261C",
+  "api": 21,
+  "keywords": [
+    "contest",
+    "dx",
+    "9a",
+    "croatia",
+    "croatian",
+    "hrs",
+    "zone",
+    "county",
+    "cabrillo",
+    "9a dx",
+    "9adx"
+  ],
+  "relevance": {
+    "dates": [
+      "2026-12-19",
+      "2027-12-18",
+      "2028-12-16"
+    ]
+  },
+  "hooks": [
+    "activity",
+    "adifFields",
+    "dataFile",
+    "export",
+    "keyerSets",
+    "ref:9a-dx",
+    "scoring"
+  ],
+  "domains": [
+    "supercheckhistory.com"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "@ham2k/lib-qson-cabrillo": "^1.2.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "Concurso 9A DX",
+      "description": "Trabaja Croacia y el mundo en CW y SSB: condados croatas, zonas ITU y países en cada banda y modo; tercer fin de semana completo de diciembre",
+      "keywords": [
+        "concurso",
+        "croacia",
+        "zona",
+        "condado"
+      ]
+    }
+  }
+}
