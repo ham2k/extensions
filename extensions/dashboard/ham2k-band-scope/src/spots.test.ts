@@ -17,6 +17,7 @@ import type {
 } from "@ham2k/extension-sdk"
 import { annotationsFor } from "../../../spots/ham2k-band-plan/src/plan.ts"
 import { createBandScope, type BandScopeHost } from "./band-scope.ts"
+import { contrast } from "@ham2k/lib-panel-themes"
 import { instrumentColors, scopePalette } from "./palette.ts"
 import { noteSpots, scopeSpots, spotMarks, type ScopeSpot } from "./spots.ts"
 
@@ -239,7 +240,7 @@ test("on the axis, a dot marks each spot's frequency and a bar the stretch its m
 test("a spot's box is the scope's own background, see-through, underlined in its colour rather than boxed in", () => {
   const spots: ScopeSpot[] = [{ call: "K1ABC", khz: 14030, refs: [], ageMinutes: 0, worked: false, isSelf: false, fresh: true }]
   const [box] = spotMarks(spots, { hzPerPx: 100, lanes: 1, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette }).annotations
-  assert.equal((box.background as string).slice(3), instrumentColors.surface.slice(1))
+  assert.equal((box.background as string).slice(3).toLowerCase(), palette.background.slice(1).toLowerCase())
   assert.ok(parseInt((box.background as string).slice(1, 3), 16) < 255, "the signals under it still show")
   assert.deepEqual([box.borderEdges, box.borderWidth, (box.borderColor as string).slice(3)], ["near", 1, (box.color as string).slice(3)])
 })
@@ -341,17 +342,24 @@ test("spots take the Spots panel's colors: the theme's important one for somethi
   )
 })
 
-test("the scope draws in its pane's theme, and its spectrum and waterfall in the colors the form picks", async () => {
+test("the scope draws the standard colors over black whatever the theme, or a theme's hue over the dark or light the form picks", async () => {
   const { render } = harness([])
   const scope = await render()
-  assert.deepEqual([scope.backgroundColor, scope.traceColor, scope.center?.spectrum?.color], [theme.surface, theme.primary, theme.primary])
-  assert.equal((await render({ trace: "secondary" })).traceColor, theme.secondary)
-  // The quietest stops stay near the surface, so the noise floor is the pane, not a purple speckle.
+  assert.deepEqual([scope.backgroundColor, scope.traceColor], ["#000000", "#2EC5F0"], "the light theme's surface is not the scope's")
+  // The quietest stops stay near the ground, so the noise floor is black, not a purple speckle.
   const standard = scope.waterfallColors!
-  assert.deepEqual([standard[0], standard.slice(2)], [theme.surface, ["#4B0082", "#0000FF", "#00C8FF", "#00FF60", "#FFFF00", "#FF2000"]])
-  const tertiary = (await render({ waterfall: "tertiary" })).waterfallColors!
-  assert.deepEqual([tertiary[0], tertiary[4]], [theme.surface, theme.tertiary])
-  assert.deepEqual((await render({ waterfall: "sepia" })).waterfallColors, scope.waterfallColors, "a style it does not know is the standard one")
+  assert.deepEqual([standard[0], standard.slice(2)], ["#000000", ["#4B0082", "#0000FF", "#00C8FF", "#00FF60", "#FFFF00", "#FF2000"]])
+  // Over light, a light theme's hue reads as it is; over dark, it is lightened until it does.
+  const light = await render({ colors: "secondary-light" })
+  assert.deepEqual([light.backgroundColor, light.traceColor, light.waterfallColors![0], light.waterfallColors![4]], ["#ffffff", theme.secondary, "#ffffff", theme.secondary])
+  const dark = await render({ colors: "tertiary-dark" })
+  assert.equal(dark.backgroundColor, "#000000")
+  assert.notEqual(dark.traceColor, theme.tertiary)
+  assert.ok(contrast(dark.traceColor!, "#000000") >= 4.5, "the deep rose lightened to read on black")
+  assert.deepEqual((await render({ colors: "sepia" })).waterfallColors, standard, "a style it does not know is the standard one")
+  // A theme that names no tertiary draws its primary instead.
+  const { tertiary: _, ...plain } = instrumentColors
+  assert.equal(scopePalette(plain, "tertiary-dark").trace.line, scopePalette(plain, "primary-dark").trace.line)
 })
 
 test("older spots fade, and a source's icon comes with its call", () => {

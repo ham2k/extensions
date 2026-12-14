@@ -71,8 +71,10 @@ const typo = (fontSize, lineHeight, fontWeight = 400) => ({
 const typography = { body: typo(14, 1.43), label: typo(12, 1.33, 500), title: typo(16, 1.5, 500), display: typo(36, 1.22), mono: { ...typo(13, 1.4), fontFamily: "RobotoMono" } }
 /// Material 3 schemes seeded from the app's teal (#006783).
 const colors = {
-  light: { surface: "#f5fafc", surfaceContainer: "#e9eff1", onSurface: "#171c1f", onSurfaceVariant: "#40484c", accent: "#006783", primary: "#006783", onPrimary: "#ffffff", secondary: "#4c626a", outline: "#70787d", outlineVariant: "#c0c8cc", error: "#ba1a1a", onError: "#ffffff" },
-  dark: { surface: "#0f1416", surfaceContainer: "#1b2023", onSurface: "#dee3e6", onSurfaceVariant: "#c0c8cc", accent: "#86d1ec", primary: "#86d1ec", onPrimary: "#003545", secondary: "#b3cad3", outline: "#8a9296", outlineVariant: "#40484c", error: "#ffb4ab", onError: "#690005" },
+  light: { surface: "#f5fafc", surfaceContainer: "#e9eff1", onSurface: "#171c1f", onSurfaceVariant: "#40484c", accent: "#006783", primary: "#006783", onPrimary: "#ffffff", secondary: "#4c626a", outline: "#70787d", outlineVariant: "#c0c8cc", error: "#ba1a1a", onError: "#ffffff",
+    tertiary: "#5d5b7d", important: "#c25400", self: "#2e7d32", worked: "#8a9296", warningBright: "#ffd400", warningLight: "#f2dc8c", warningDarker: "#2b2410" },
+  dark: { surface: "#0f1416", surfaceContainer: "#1b2023", onSurface: "#dee3e6", onSurfaceVariant: "#c0c8cc", accent: "#86d1ec", primary: "#86d1ec", onPrimary: "#003545", secondary: "#b3cad3", outline: "#8a9296", outlineVariant: "#40484c", error: "#ffb4ab", onError: "#690005",
+    tertiary: "#c5c2ea", important: "#ffb68a", self: "#8ee3a1", worked: "#8a9296", warningBright: "#ffd400", warningLight: "#f2dc8c", warningDarker: "#2b2410" },
 }
 
 async function cachedFetch(url, options = {}) {

@@ -22,4 +22,4 @@ Right-click a spot to hide it until the station is spotted again, or one of your
 
 ## Make it yours
 
-Each map has its own settings: the band, how old a spot it shows, the spectrum and waterfall, which way the scope runs, and the spectrum's color, your theme's primary, secondary or tertiary color. It draws in the colors of the theme its pane is in.
+Each map has its own settings: the band, how old a spot it shows, the spectrum and waterfall, which way the scope runs, and its colors: your theme's primary, secondary or tertiary color, drawn in your theme, over dark or over light.

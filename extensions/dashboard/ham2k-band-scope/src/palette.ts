@@ -1,18 +1,22 @@
 // Copyright ©️ 2026 Sebastian Delmont <sd@ham2k.com>
 // SPDX-License-Identifier: MIT
 //
-// Every colour the scope draws, from the theme of the pane it is in (extension API 34): its
-// surfaces and outlines for the picture and the axes, the Spots panel's attention tokens for the
-// spots, the warning hue for the band plan's edges and modes, and for the spectrum's trace and the
-// waterfall the styles the pane's form picks. One place, so a theme recolours the whole scope alike.
+// Every colour the scope draws. It stands on a ground of its own, whatever the app's brightness:
+// black for the standard colours, or dark or light with one of the theme's hues for the spectrum and
+// the waterfall. The theme's hues — that one, the tuned frequency's primary, the Spots panel's
+// attention tokens — are fitted to read on that ground, and the band plan keeps its warning colours.
 
 import type { ThemeColors } from "@ham2k/extension-sdk"
+import { overGround, type Ground } from "@ham2k/lib-panel-themes"
 
-export type WaterfallStyle = "standard" | "primary" | "secondary" | "tertiary"
-export const WATERFALL_STYLES: WaterfallStyle[] = ["standard", "primary", "secondary", "tertiary"]
-/** The spectrum's trace: one of the theme's hues. */
-export type SpectrumStyle = "primary" | "secondary" | "tertiary"
-export const SPECTRUM_STYLES: SpectrumStyle[] = ["primary", "secondary", "tertiary"]
+/** One of the theme's hues. */
+export type ScopeHue = "primary" | "secondary" | "tertiary"
+/** The scope's colours: the classic purple to red over black, or a theme's hue over dark or light. */
+export type ScopeColors = "standard" | `${ScopeHue}-${Ground}`
+export const SCOPE_COLORS: ScopeColors[] = ["standard", "primary-dark", "primary-light", "secondary-dark", "secondary-light", "tertiary-dark", "tertiary-light"]
+
+/** The standard colours' trace and tuned frequency: a cyan, as most radios' screens draw them. */
+const standardTrace = "#2EC5F0"
 
 export interface ScopePalette {
   background: string
@@ -72,7 +76,7 @@ const standard = ["#4B0082", "#0000FF", "#00C8FF", "#00FF60", "#FFFF00", "#FF200
  * The waterfall's stops for [style], from the pane's surface up. The lowest two stay close to the
  * surface: the noise sits there, and a colour it reached would speckle the whole picture.
  */
-export function waterfallColors(c: ThemeColors, style: WaterfallStyle): string[] {
+export function waterfallColors(c: ThemeColors, style: "standard" | ScopeHue): string[] {
   if (style === "standard") return [c.surface, mix(c.surface, standard[0], 0.3), ...standard]
   // One hue: the surface deepening into it, and the strongest signals past it toward the ink.
   const hue = c[style] ?? c.primary
@@ -105,15 +109,18 @@ export const instrumentColors: ThemeColors = {
   onError: "#1A0000",
 }
 
-export function scopePalette(c: ThemeColors, style: WaterfallStyle = "standard", spectrum: SpectrumStyle = "primary"): ScopePalette {
-  const trace = c[spectrum] ?? c.primary
+export function scopePalette(app: ThemeColors, colors: ScopeColors = "standard"): ScopePalette {
+  const [hue, ground] = colors === "standard" ? (["standard", "dark"] as const) : (colors.split("-") as [ScopeHue, Ground])
+  const c = overGround(app, ground)
+  const trace = hue === "standard" ? standardTrace : (c[hue] ?? c.primary)
+  const tuned = hue === "standard" ? standardTrace : c.primary
   return {
     background: c.surface,
     grid: c.outlineVariant,
     scale: { background: c.surfaceContainer, border: c.outlineVariant, ink: c.onSurfaceVariant },
     trace: { line: trace, fill: alpha(trace, 0.55), fillBottom: alpha(trace, 0.12) },
-    tuned: { line: c.primary, passband: alpha(c.primary, 0.15), passbandEdge: alpha(c.primary, 0.6) },
-    waterfall: waterfallColors(c, style),
+    tuned: { line: tuned, passband: alpha(tuned, 0.15), passbandEdge: alpha(tuned, 0.6) },
+    waterfall: waterfallColors(c, hue),
     spots: { important: c.important, self: c.self, worked: c.worked, plain: c.onSurface, box: alpha(c.surface, 0.7), leader: c.onSurfaceVariant },
     plan: {
       ink: c.onSurfaceVariant,

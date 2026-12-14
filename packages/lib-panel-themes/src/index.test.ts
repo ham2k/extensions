@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { PanelColors } from './index.ts'
-import { panelTheme, themeColors, themeField, themePalette, themeSurface } from './index.ts'
+import { contrast, fitColor, overGround, panelTheme, themeColors, themeField, themePalette, themeSurface } from './index.ts'
 
 const app = { surface: '#123456' } as PanelColors
 
@@ -29,4 +29,19 @@ test('the settings field offers every theme, in the operator\'s language', () =>
   assert.equal(field.type === 'field' && field.key, 'theme')
   assert.deepEqual(field.type === 'field' && (field.options as { value: string }[]).map(o => o.value), ['auto', 'light', 'dark', 'teal'])
   assert.equal(field.type === 'field' && field.label, 'Tema')
+})
+
+test('a theme moved onto a fixed ground keeps its hues where they read, and fits them where they do not', () => {
+  const light = { ...themePalette('light'), primary: '#006783', important: '#ffb000', tertiary: '#86d1ec' }
+  const dark = overGround(light, 'dark')
+  assert.equal(dark.surface, '#000000')
+  assert.ok(contrast(dark.primary, dark.surface) >= 4.5, 'a deep teal lightened to read on black')
+  assert.equal(dark.important, '#ffb000', 'an amber that already reads on black stays as it is')
+  const onLight = overGround(themePalette('dark'), 'light')
+  assert.equal(onLight.surface, '#ffffff')
+  assert.ok(contrast(onLight.primary, '#ffffff') >= 4.5, 'a pale blue darkened to read on white')
+  assert.equal(fitColor('#ff0000', '#000000'), '#ff0000')
+  assert.ok(contrast(fitColor('#ffff00', '#ffffff'), '#ffffff') >= 4.5)
+  assert.equal(fitColor('#99123456', '#000000').slice(0, 3), '#99', 'a translucent token stays as translucent')
+  assert.equal(fitColor('orange', '#ffffff'), 'orange', 'a colour it cannot read is left alone, not turned black')
 })

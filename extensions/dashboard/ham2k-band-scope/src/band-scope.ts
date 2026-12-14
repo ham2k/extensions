@@ -27,7 +27,7 @@ import type {
   SuggestedQso,
 } from "@ham2k/extension-sdk"
 import { planLayers, planRow, type PlanDetail } from "./band-plan.ts"
-import { instrumentColors, scopePalette, SPECTRUM_STYLES, WATERFALL_STYLES, type ScopePalette, type SpectrumStyle, type WaterfallStyle } from "./palette.ts"
+import { instrumentColors, SCOPE_COLORS, scopePalette, type ScopeColors, type ScopePalette } from "./palette.ts"
 import { laneHeight, noteSpots, radioModeFor, scopeSpots, spotId, spotMarks, suggestionFor, type ScopeSpot } from "./spots.ts"
 
 /** The host calls this panel makes, handed in so a test can stand in for them. */
@@ -64,10 +64,8 @@ export interface Settings {
   spotLevel: number
   /** How much of the band plan is drawn. */
   plan: PlanDetail
-  /** The spectrum trace's colour: one of the theme's hues. */
-  trace: SpectrumStyle
-  /** The waterfall's colours: the classic purple to red, or one of the theme's hues. */
-  waterfall: WaterfallStyle
+  /** The spectrum's and the waterfall's colours: the classic purple to red over black, or a theme's hue over dark or light. */
+  colors: ScopeColors
   /** The radio the pane shows, as `readRadio` takes it: absent for set A's, `B` for set B's, or a radio's id. */
   radio?: string
   /** An SDR or a Flex the radio is drawn through, by its id from `$core.scopes`; absent, the radio's own scope. */
@@ -104,7 +102,7 @@ export interface SceneOptions {
   settings?: Partial<Settings>
   views?: Record<string, RadioView>
   marks?: Record<string, Marks>
-  /** The scope's colours, from the pane's theme; the app's dark theme's where there is no environment. */
+  /** The scope's colours, on the ground the form picks; fitted from the app's dark theme's where there is no environment. */
   palette?: ScopePalette
 }
 const defaultSettings: Settings = {
@@ -119,8 +117,7 @@ const defaultSettings: Settings = {
   age: 30,
   spotLevel: 30,
   plan: "modes",
-  trace: "primary",
-  waterfall: "standard",
+  colors: "standard",
 }
 
 const choices = (values: number[], label: (value: number) => string) => values.map((value) => ({ value, label: label(value) }))
@@ -208,26 +205,17 @@ const form: (DescribedField | FormHeader)[] = [
   {
     type: "field",
     fieldType: "select",
-    key: "trace",
-    label: "Spectrum colors",
-    value: "primary",
-    options: [
-      { value: "primary", label: "The theme's primary color" },
-      { value: "secondary", label: "The theme's secondary color" },
-      { value: "tertiary", label: "The theme's tertiary color" },
-    ],
-  },
-  {
-    type: "field",
-    fieldType: "select",
-    key: "waterfall",
-    label: "Waterfall colors",
+    key: "colors",
+    label: "Colors",
     value: "standard",
     options: [
-      { value: "standard", label: "Standard (purple to red)" },
-      { value: "primary", label: "The theme's primary color" },
-      { value: "secondary", label: "The theme's secondary color" },
-      { value: "tertiary", label: "The theme's tertiary color" },
+      { value: "standard", label: "Standard (purple to red, over black)" },
+      { value: "primary-dark", label: "The theme's primary color, over dark" },
+      { value: "primary-light", label: "The theme's primary color, over light" },
+      { value: "secondary-dark", label: "The theme's secondary color, over dark" },
+      { value: "secondary-light", label: "The theme's secondary color, over light" },
+      { value: "tertiary-dark", label: "The theme's tertiary color, over dark" },
+      { value: "tertiary-light", label: "The theme's tertiary color, over light" },
     ],
   },
   {
@@ -280,8 +268,7 @@ export function settingsFrom(config: Record<string, JSONValue>): Settings {
     age: [10, 30, 60].includes(numberIn(config.age) ?? 0) ? numberIn(config.age)! : defaultSettings.age,
     spotLevel: clamp(numberIn(config.spotLevel) ?? defaultSettings.spotLevel, -60, 120),
     plan: config.plan === "none" || config.plan === "edges" || config.plan === "all" ? config.plan : defaultSettings.plan,
-    trace: SPECTRUM_STYLES.includes(config.trace as SpectrumStyle) ? (config.trace as SpectrumStyle) : defaultSettings.trace,
-    waterfall: WATERFALL_STYLES.includes(config.waterfall as WaterfallStyle) ? (config.waterfall as WaterfallStyle) : defaultSettings.waterfall,
+    colors: SCOPE_COLORS.includes(config.colors as ScopeColors) ? (config.colors as ScopeColors) : defaultSettings.colors,
     ...radioFrom(config),
     ...(typeof config.scope === "string" && config.scope ? { scope: config.scope } : {}),
   }
@@ -429,7 +416,7 @@ export function scene(radio: PanelRadioState | null, options: SceneOptions = {},
       ? options.selection!
       : (radio?.id ?? "")
   const settings = { ...defaultSettings, ...options.settings }
-  const palette = options.palette ?? scopePalette(instrumentColors, settings.waterfall, settings.trace)
+  const palette = options.palette ?? scopePalette(instrumentColors, settings.colors)
   const panes = radios.map((receiver) =>
     radioScene(
       receiver,
@@ -650,7 +637,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
       const selected =
         (view.selection === "both" && shown.length === 2) || shown.some((receiver) => receiver?.id === view.selection) ? view.selection : radio?.id
       const visible = shown.filter((receiver) => selected === "both" || receiver?.id === selected)
-      const palette = scopePalette(args.environment?.colors ?? instrumentColors, settings.waterfall, settings.trace)
+      const palette = scopePalette(args.environment?.colors ?? instrumentColors, settings.colors)
       const marks: Record<string, Marks> = {}
       // Filled whole, then swapped in: a click arriving while a receiver's spots are still being
       // fetched finds the table the last render drew, not an empty one.

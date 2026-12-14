@@ -549,10 +549,18 @@ test('the map draws in its pane’s theme, whatever style a placement was saved 
   }
 })
 
-test('the spectrum is drawn in the theme\'s hue the form picks, primary unless another is', async () => {
+test('the spectrum is drawn in the theme\'s hue the form picks, primary unless another is, on the ground it picks', async () => {
   const { hook } = bandMap({ readRadio: async () => null })
-  const trace = async (config: Record<string, unknown>) => (await render(hook, { config })).scope.traceColor
+  const scope = async (config: Record<string, unknown>) => (await render(hook, { config })).scope
+  const trace = async (config: Record<string, unknown>) => (await scope(config)).traceColor
   assert.deepEqual([await trace({}), await trace({ trace: 'tertiary' }), await trace({ trace: 'chartreuse' })], ['#123456', '#88ff88', '#123456'])
+  // Over dark the map is black, its dark blue lightened to read there; over light, white, the pale green darkened.
+  const dark = await scope({ trace: 'primary-dark' })
+  assert.equal(dark.backgroundColor, '#000000')
+  assert.notEqual(dark.traceColor, '#123456')
+  const light = await scope({ trace: 'tertiary-light' })
+  assert.deepEqual([light.backgroundColor, light.waterfallColors[0]], ['#ffffff', '#ffffff'])
+  assert.notEqual(light.traceColor, '#88ff88')
 })
 
 // A translucent token stays as faint relative to the rest under a spot's fading; the waterfall's
