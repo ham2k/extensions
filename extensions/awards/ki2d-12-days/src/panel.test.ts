@@ -12,7 +12,7 @@ import assert from "node:assert/strict"
 import type { BoardSpot, JSONValue, PanelRenderArgs, PanelScene, PanelSceneEvent, SuggestedQso } from "@ham2k/extension-sdk"
 
 import { tFor } from "./i18n.ts"
-import { cardsFor, contactsIn, fmtMHz, holderOf, spotsOf, twelveDaysPanel } from "./panel.ts"
+import { cardsFor, contactsIn, fmtMHz, holderOf, spotToTune, spotsOf, twelveDaysPanel } from "./panel.ts"
 import { EDITIONS } from "./program.ts"
 
 const t = tFor({ locale: "en" })
@@ -71,17 +71,47 @@ test("a card is worked by the operation's own station only, with its bands, and 
   assert.equal(holderOf({ stationCall: "ki2d/p, K2XYZ" }), "KI2D")
 })
 
-test("a station on the air shows its newest spot, and only while the event is on", () => {
-  const spots = [spot("W2P", 14245, 12), spot("W2P", 7185.5, 3, "CW"), spot("K1ABC,W2D", 21300, 1), spot("W2X", 14200, 1)]
+test("a station on the air shows its newest spot in each mode, and only while the event is on", () => {
+  const spots = [
+    spot("W2P", 14245, 12),
+    spot("W2P", 14250, 6, "USB"),
+    spot("W2P", 7185.5, 3, "CW"),
+    spot("W2P", 7030, 9, "CW"),
+    spot("K1ABC,W2D", 21300, 1),
+    spot("W2X", 14200, 1),
+  ]
   const found = spotsOf(event, spots, DEC_20)
   assert.deepEqual(Object.keys(found).sort(), ["W2D", "W2P"], "a merged spot names W2D among others")
-  assert.equal(found.W2P.freq, 7185.5)
+  assert.deepEqual(found.W2P.map((each) => each.freq), [7185.5, 14250], "the newest CW and the newest SSB, either sideband, newest first")
   assert.deepEqual(spotsOf(event, spots, Date.UTC(2026, 11, 1)), {}, "W2P spotted before the event is someone else")
 
   const card = cardsFor(at, [], "KI2D", found, DEC_20, t).days[0]
-  assert.equal(card.spot, "7.1855 CW · 3m")
-  assert.equal(card.description, "W2P, Partridge in a Pear Tree, not worked yet, on the air on 7.1855 CW")
+  assert.deepEqual(card.spots, [{ text: "7.1855 CW · 3m", strong: true }, { text: "14.250 SSB · 6m", strong: true }], "with no mode being logged, every spot in bold")
+  const loggingSsb = cardsFor(at, [], "KI2D", found, DEC_20, t, "SSB").days[0]
+  assert.deepEqual(loggingSsb.spots?.map((each) => each.strong), [false, true], "logging SSB, the SSB spot in bold")
+  assert.equal(card.description, "W2P, Partridge in a Pear Tree, not worked yet, on the air on 7.1855 CW, 14.250 SSB")
+  assert.equal(cardsFor(at, [], "KI2D", found, DEC_20, t).days[1].spots, undefined, "a station not spotted has no spot lines")
   assert.equal(fmtMHz(14245), "14.245")
+})
+
+test("a tap tunes to the spot in the mode being logged, else the newest", () => {
+  const spots = [spot("W2P", 7030, 2, "CW"), spot("W2P", 14250, 6, "USB")]
+  assert.equal(spotToTune(spots, "SSB")?.freq, 14250)
+  assert.equal(spotToTune(spots, "CW")?.freq, 7030)
+  assert.equal(spotToTune(spots, "FT8")?.freq, 7030, "no spot in the mode: the newest")
+  assert.equal(spotToTune(spots, undefined)?.freq, 7030)
+  assert.equal(spotToTune(undefined, "SSB"), undefined)
+})
+
+test("the pane reads the mode being logged only while a station is spotted", async () => {
+  const panel = twelveDaysPanel({ suggestQso: async () => ({ accepted: true }), updateDraft: async () => ({ accepted: true }) })
+  const render = (spots: BoardSpot[]) =>
+    panel.render(
+      { panelKey: "gifts", operation: {}, qsoCount: 0, config: {}, reason: "spots", clock: { nowMillis: DEC_20, realNowMillis: DEC_20 } },
+      { locale: "en", listOperations: async () => [], getQsos: async () => [], getSpots: async () => spots } as never,
+    )
+  assert.deepEqual((await render([spot("W2P", 14245, 2)])).triggers, ["qso"])
+  assert.equal((await render([])).triggers, undefined)
 })
 
 test("tapping a card puts the station in the logging fields, on its spot when it has one", async () => {

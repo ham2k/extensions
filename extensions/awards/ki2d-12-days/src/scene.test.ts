@@ -22,7 +22,7 @@ const content = {
   headline: "1 of 12 gifts · 6 days left",
   award: "Certificate",
   days: Array.from({ length: 12 }, (_, index) => gift(`W2${String.fromCharCode(65 + index)}`, index === 0 ? { worked: true, detail: "SSB 20m" } : {})),
-  bonus: [gift("VA2XMS", { spot: "14.245 SSB · 3m" }), gift("GB12XMAS")],
+  bonus: [gift("VA2XMS", { spots: [{ text: "14.245 SSB · 3m", strong: true }, { text: "7.030 CW · 8m", strong: false }] }), gift("GB12XMAS")],
 }
 
 test("cards fill the pane's width, as many to a row as fit", () => {
@@ -57,10 +57,26 @@ test("a worked card is checked, a spotted one shows where, and neither shows on 
   const scene = giftsScene(content, FALLBACK_ENVIRONMENT, FESTIVE)
   const ids = new Set(scene.layers.map((layer) => layer.id))
   assert.ok(ids.has("W2A-check") && ids.has("W2A-detail"))
-  assert.ok(ids.has("VA2XMS-on-air") && ids.has("VA2XMS-spot"))
+  assert.ok(ids.has("VA2XMS-on-air") && ids.has("VA2XMS-spot") && ids.has("VA2XMS-spot-1"), "a line for each mode spotted")
+  const weight = (id: string) => scene.layers.find((layer) => layer.id === id)?.text?.fontWeight
+  assert.equal(weight("VA2XMS-spot"), 700, "the spot in the mode being logged in bold")
+  assert.equal(weight("VA2XMS-spot-1"), undefined, "another mode's spot not")
   assert.ok(!ids.has("W2B-check") && !ids.has("W2B-on-air") && !ids.has("W2B-detail"))
   const reduced = giftsScene(content, { ...FALLBACK_ENVIRONMENT, reducedMotion: true }, FESTIVE)
   assert.equal(reduced.layers.find((layer) => layer.id === "VA2XMS-on-air")?.pulse, undefined, "no pulsing with reduced motion")
+})
+
+test("every card grows to hold the most modes a station is spotted in, up to three", () => {
+  const heightOf = (texts?: string[]) => {
+    const spots = texts?.map((text) => ({ text, strong: true }))
+    const scene = giftsScene({ ...content, bonus: [gift("VA2XMS", spots ? { spots } : {})] }, FALLBACK_ENVIRONMENT, FESTIVE)
+    return scene.controls!.find((control) => control.id === "card-W2B")!.height!
+  }
+  const plain = heightOf()
+  assert.equal(heightOf(["14.245 SSB · 3m"]), plain, "one spot takes the gift's second line")
+  const two = heightOf(["14.245 SSB · 3m", "7.030 CW · 8m"])
+  assert.ok(two > plain)
+  assert.equal(heightOf(["a", "b", "c", "d"]), heightOf(["a", "b", "c"]), "no more than three lines of spots")
 })
 
 test("a gift's name breaks between words onto two lines at most", () => {

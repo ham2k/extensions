@@ -25,5 +25,13 @@
   "look_festive": "Festivo",
   "look_night": "Noche festiva",
   "look_app": "Colores de la app",
-  "awardLink": "{{award}}, en la página de K2RYD en QRZ.com"
+  "awardLink": "{{award}}, en la página de K2RYD en QRZ.com",
+  "jamesExportLabel": "Exportar para 12 Days (estilo James)",
+  "jamesExportType": "12 Days (estilo James)",
+  "assistantTitle": "Ayudante para las estaciones de 12 Days",
+  "assistantDescription": "Mientras sales al aire como una de las estaciones de 12 Days, avisa cuando anuncian tu indicativo en otra frecuencia en el modo que estás trabajando, y te recuerda cada 10 minutos identificarte con tu propio indicativo",
+  "elsewhere": "{{call}} también anunciado en {{mode}} en {{where}}",
+  "elsewhereSpot": "{{freq}} (hace {{formatted}} min)",
+  "identify": "Identifícate como {{call}}",
+  "identifyOwn": "Identifícate con tu propio indicativo"
 }

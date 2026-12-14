@@ -4,10 +4,15 @@
 // The 12 Days of Christmas special event: a checklist of its twelve stations
 // and its bonus stations, kept as a chasing program's (./program.ts), and
 // each station marked with its gift wherever it is looked up (./lookup.ts),
-// and a panel of the gifts as cards (./panel.ts).
+// and a panel of the gifts as cards (./panel.ts). An operation on the air as
+// one of the stations gets the files its operators send in (./activator.ts),
+// and an assistant that says when its call is spotted elsewhere in its mode
+// and reminds the operator to identify (./assistant.ts).
 
 import { defineExtension, host } from "@ham2k/extension-sdk"
 
+import { activatorExportHook } from "./activator.ts"
+import { eventStationAssistant } from "./assistant.ts"
 import { NAME_PRIORITY, lookupCall, lookupName } from "./lookup.ts"
 import { twelveDaysPanel } from "./panel.ts"
 import { twelveDaysProgram } from "./program.ts"
@@ -17,9 +22,11 @@ import manifest from "../manifest.json" with { type: "json" }
 defineExtension({
   ...manifest,
   onActivation({ registerHook }) {
+    registerHook("assistant", { hook: eventStationAssistant(host), key: manifest.key })
     registerHook("chasing", { hook: twelveDaysProgram, key: manifest.key })
     registerHook("lookup", { hook: { lookupCall }, key: manifest.key })
     registerHook("lookup", { hook: { lookupCall: lookupName }, key: `${manifest.key}-name`, priority: NAME_PRIORITY })
+    registerHook("export", { hook: activatorExportHook, key: manifest.key })
     registerHook("panel", { hook: twelveDaysPanel(host), key: manifest.key })
   },
 })

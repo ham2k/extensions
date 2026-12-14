@@ -8,7 +8,8 @@
 // them, over a winter village or a snowy background.
 //
 // A card holds the gift's emoji with the call beside it and the gift under
-// them, or, while the station is spotted, where it is. The bands and modes
+// them, and while the station is spotted, where it is in each mode, a line
+// each, in bold in the mode being logged; every card grows to hold the most modes any station is spotted in. The bands and modes
 // worked show over the gift while the pointer rests on the card (a screen
 // reader hears them in the card's description). Each card is a button:
 // tapping it puts the station in the logging fields.
@@ -49,8 +50,9 @@ export interface GiftCard {
   confirmed: boolean
   /// The bands worked in each mode, "CW 40m, 20m; SSB 15m".
   detail?: string
-  /// Where the station is spotted now, "14.245 SSB · 3m".
-  spot?: string
+  /// Where the station is spotted now, its newest spot in each mode, newest
+  /// first: "14.245 SSB · 3m", in bold when in the mode being logged.
+  spots?: { text: string; strong: boolean }[]
   /// What a screen reader says for the card.
   description: string
 }
@@ -160,6 +162,8 @@ const GAP = 8
 const INSET = 8
 const MIN_CARD = 128
 const ICON = 18
+/// The most modes a card lists a spot for.
+const MAX_SPOT_LINES = 3
 const LIGHTS = 34
 /// How much of a plate's color covers a backdrop picture.
 const PLATE = 0.88
@@ -360,7 +364,9 @@ export function giftsScene(content: GiftsContent, env: SceneEnvironment, look: L
   const { columns, cardWidth } = cardGrid(width)
   const emojiSize = Math.round(body.fontSize * 1.6)
   const headRow = Math.max(Math.ceil(scaled(body) * 1.6 * 1.25), lineOf(body))
-  const cardHeight = INSET + headRow + 2 * lineOf(label) + INSET - 2
+  // The gift and a line for each mode spotted, at least the gift's two lines.
+  const spotLines = Math.min(MAX_SPOT_LINES, Math.max(0, ...[...content.days, ...content.bonus].map((gift) => gift.spots?.length ?? 0)))
+  const cardHeight = INSET + headRow + Math.max(2, 1 + spotLines) * lineOf(label) + INSET - 2
   const textWidthInCard = cardWidth - 2 * INSET
   let hover = 0
 
@@ -370,8 +376,9 @@ export function giftsScene(content: GiftsContent, env: SceneEnvironment, look: L
     const shown = { value: "hover", is: hover }
     const hidden = { ...shown, not: true }
     const fill = gift.worked ? look.cardWorked : look.card
-    const stroke = gift.spot ? look.red : gift.worked ? look.green : look.outline
-    art += `<rect x="${x + 0.75}" y="${top + 0.75}" width="${cardWidth - 1.5}" height="${cardHeight - 1.5}" rx="10" fill="${fill}"${plate} stroke="${stroke}" stroke-width="${gift.spot ? 2 : 1}"/>`
+    const spotted = (gift.spots?.length ?? 0) > 0
+    const stroke = spotted ? look.red : gift.worked ? look.green : look.outline
+    art += `<rect x="${x + 0.75}" y="${top + 0.75}" width="${cardWidth - 1.5}" height="${cardHeight - 1.5}" rx="10" fill="${fill}"${plate} stroke="${stroke}" stroke-width="${spotted ? 2 : 1}"/>`
     if (look.festive && !gift.worked) {
       // Still wrapped: a ribbon down the card's right side, tied in a bow.
       const rx = x + cardWidth - 14
@@ -400,7 +407,7 @@ export function giftsScene(content: GiftsContent, env: SceneEnvironment, look: L
       layers.push({ id: `${id}-check`, x: iconX, y: iconY, width: ICON, height: ICON, icon: { name: gift.confirmed ? "check-decagram" : "check-circle", color: gift.confirmed ? look.gold : look.green } })
       iconX -= ICON + 2
     }
-    if (gift.spot) {
+    if (spotted) {
       layers.push({
         id: `${id}-on-air`,
         x: iconX,
@@ -415,13 +422,15 @@ export function giftsScene(content: GiftsContent, env: SceneEnvironment, look: L
     const callX = x + INSET + emojiWidth + 4
     text(`${id}-call`, callX, rowY + (headRow - lineOf(body)) / 2, iconX + ICON - callX, mono, gift.call, look.ink, { bold: true })
 
-    // The gift, or where the station is on the air under its first line.
+    // The gift, and where the station is on the air under its first line.
     const labelY = rowY + headRow
-    const lines = gift.spot ? [gift.label] : wrapLines(gift.label, scaled(label), textWidthInCard, 2)
+    const lines = spotted ? [gift.label] : wrapLines(gift.label, scaled(label), textWidthInCard, 2)
     lines.forEach((line, index) => {
       text(`${id}-label${index ? `-${index}` : ""}`, x + INSET, labelY + index * lineOf(label), textWidthInCard, label, line, look.muted, gift.detail ? { when: hidden } : {})
     })
-    if (gift.spot) text(`${id}-spot`, x + INSET, labelY + lineOf(label), textWidthInCard, label, gift.spot, look.red, { bold: true, ...(gift.detail ? { when: hidden } : {}) })
+    for (const [index, spot] of (gift.spots ?? []).slice(0, spotLines).entries()) {
+      text(`${id}-spot${index ? `-${index}` : ""}`, x + INSET, labelY + (index + 1) * lineOf(label), textWidthInCard, label, spot.text, look.red, { bold: spot.strong, ...(gift.detail ? { when: hidden } : {}) })
+    }
 
     // Under the pointer, the bands and modes worked in place of the gift.
     if (gift.detail) {

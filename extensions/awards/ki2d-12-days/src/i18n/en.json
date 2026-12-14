@@ -25,5 +25,13 @@
   "look_festive": "Festive",
   "look_night": "Festive night",
   "look_app": "App colors",
-  "awardLink": "{{award}}, on K2RYD’s QRZ.com page"
+  "awardLink": "{{award}}, on K2RYD’s QRZ.com page",
+  "jamesExportLabel": "Export for 12 Days (James Style)",
+  "jamesExportType": "12 Days (James Style)",
+  "assistantTitle": "12 Days station helper",
+  "assistantDescription": "While you are on the air as one of the 12 Days stations, says when your call is spotted on another frequency in the mode you are working, and reminds you every 10 minutes to identify with your own call",
+  "elsewhere": "{{call}} also spotted in {{mode}} on {{where}}",
+  "elsewhereSpot": "{{freq}} ({{formatted}}m ago)",
+  "identify": "Identify as {{call}}",
+  "identifyOwn": "Identify with your own call"
 }

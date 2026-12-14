@@ -1,0 +1,80 @@
+{
+  "defaults": {
+    "operation": {
+      "uuid": "preview-op",
+      "stationCall": "KI2D"
+    },
+    "spots": [
+      {
+        "call": "W2P",
+        "freq": 14245,
+        "mode": "SSB",
+        "age": 3
+      },
+      {
+        "call": "W2P",
+        "freq": 7030.5,
+        "mode": "CW",
+        "age": 8
+      },
+      {
+        "call": "W2P",
+        "freq": 14074,
+        "mode": "FT8",
+        "age": 12
+      },
+      {
+        "call": "W2P",
+        "freq": 7185,
+        "mode": "SSB",
+        "age": 15
+      },
+      {
+        "call": "W2F",
+        "freq": 21300,
+        "mode": "USB",
+        "age": 1
+      },
+      {
+        "call": "W2F",
+        "freq": 14040,
+        "mode": "CW",
+        "age": 18
+      },
+      {
+        "call": "W2S",
+        "freq": 7200,
+        "mode": "LSB",
+        "age": 25
+      }
+    ],
+    "qso": {
+      "freq": 14200,
+      "band": "20m",
+      "mode": "SSB"
+    }
+  },
+  "cases": [
+    {
+      "label": "spotted in several modes",
+      "width": 360,
+      "height": 640
+    },
+    {
+      "label": "spotted, wide, dark",
+      "width": 900,
+      "height": 520,
+      "app": "dark"
+    },
+    {
+      "label": "logging CW",
+      "width": 360,
+      "height": 640,
+      "qso": {
+        "freq": 7030,
+        "band": "40m",
+        "mode": "CW"
+      }
+    }
+  ]
+}

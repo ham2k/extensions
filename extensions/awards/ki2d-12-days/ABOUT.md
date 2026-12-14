@@ -9,9 +9,14 @@ Chase the [12 Days of Christmas](https://forums.qrz.com/index.php?threads/8th-an
 - **Each station's gift** on its spots and in its call info: 🍐 W2P, 🕊️ W2T, 🐔 W2F, 🐦 W2C, 💍 W2R, 🪿 W2G, 🦢 W2S, 🥛 W2M, 💃 W2L, 🤸 K2L, 🪈 K2P, 🥁 W2D, and 🎁 for the bonus stations.
 - **The gift as the station's name** while you log one of the twelve, and in your log and ADIF exports.
 - **A 12 Days panel** for your layout: a card for every gift, checked once worked, with the bands you worked it on, and lit up while the station is spotted. Tap a card to put the station in the logging fields, tuned to its spot, or the certificate you've earned to see K2RYD's page on QRZ.com, where the certificates come from.
+- **For the event's own stations**: an operation signing one of the twelve or a bonus station offers *Export for 12 Days (James Style)*, the file the stations send in: each contact's call, band, mode, date and time, station call and operator, named like `W2R-KI2D-20261214.adi` after the station, the operator and the date of the last contact.
+- **A heads-up when your call is spotted elsewhere**: while you are on the air as one of those stations, a line under the call info says when your call is spotted on another frequency in the mode you are working.
+- **A reminder to identify**: every 10 minutes on the air as one of those stations, a line under the call info says *Identify as* and your own call.
+
+The heads-up and the reminder come from the *12 Days station helper*: turn it on under Settings › Application Preferences › Assistants.
 
 Only contacts made during the event count, and each year has its own checklist. An operator signing `W2P/4` is still W2P. LoTW and paper QSLs confirm a contact.
 
 ## Before you go
 
-No account needed. Your checklist is built from your own log. The panel asks to control your radio, so that tapping a spotted station can tune to it, and to change the contact you are logging, so that tapping a station puts it there.
+No account needed. Your checklist is built from your own log. The panel asks to control your radio, so that tapping a spotted station can tune to it, and to change the contact you are logging, so that tapping a station puts it there. Its station helper, once you turn it on, watches what you log and the spots, to say when your own call is spotted elsewhere and remind you to identify.

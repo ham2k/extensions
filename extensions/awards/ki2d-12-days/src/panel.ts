@@ -3,9 +3,15 @@
 //
 // The 12 Days panel: the year's twelve gifts and bonus stations as cards
 // (./scene.ts), each marked once worked, with the bands worked, and lit
-// while the station is spotted. Tapping a card puts the station in the
-// logging fields, tuned to its spot when it has one, on the band in use
-// when it has none.
+// while the station is spotted, with its latest spot in each mode, those in
+// the mode being logged in bold. Tapping a card puts the station in the
+// logging fields, tuned to its spot in the mode being logged, else to its
+// newest, or on the band in use when it has none.
+//
+// The mode being logged is the logging fields', which follow the radio where
+// there is one. The pane reads them only while a station is spotted: the
+// draft changes with every pause in typing, and asking for it renders the
+// pane each time.
 //
 // What is worked comes from the log itself, through the same claims the
 // checklist keeps (./program.ts), so the pane needs no chasing turned on.
@@ -16,6 +22,7 @@
 import type { BoardSpot, HookContext, JSONValue, PanelHook, PanelRenderArgs, PanelSceneEventResult, SettingsField, SuggestedQso } from "@ham2k/extension-sdk"
 import { fmtInteger } from "@ham2k/lib-format-tools"
 
+import { modeOf } from "./activator.ts"
 import { BACKGROUND } from "./background.ts"
 import { tFor } from "./i18n.ts"
 import { awardOf, bandsAndModes, baseCallOf, claimsForQso, editionAt, headlineOf, type Edition } from "./program.ts"
@@ -27,7 +34,7 @@ export const PANEL_KEY = "gifts"
 export const CERTIFICATE_URL = "https://www.qrz.com/db/K2RYD"
 
 /// Spots older than this are not shown on a card.
-const SPOT_MINUTES = 30
+export const SPOT_MINUTES = 20
 
 /// How a placement is drawn: festive, following the app's light or dark;
 /// festive at night whatever the app's brightness; or in the app's colors.
@@ -65,19 +72,23 @@ export async function contactsIn(event: Edition, operation: Record<string, JSONV
   return logs.flatMap((qsos) => qsos ?? []).filter((qso) => typeof qso.startAtMillis === "number" && qso.startAtMillis >= event.from && qso.startAtMillis < event.until)
 }
 
-/// The newest spot of each of [event]'s stations, by base call; none outside
-/// the window, when the calls are someone else's.
-export function spotsOf(event: Edition, spots: BoardSpot[], now: number): Record<string, BoardSpot> {
+/// The newest spot in each mode of each of [event]'s stations, by base call,
+/// newest first (either sideband is SSB); none outside the window, when the
+/// calls are someone else's.
+export function spotsOf(event: Edition, spots: BoardSpot[], now: number): Record<string, BoardSpot[]> {
   if (now < event.from || now >= event.until) return {}
-  const newest: Record<string, BoardSpot> = {}
+  const newest: Record<string, Record<string, BoardSpot>> = {}
   for (const spot of spots) {
+    const mode = modeOf(spot.mode) ?? ""
     for (const call of String(spot.their?.call ?? "").split(",")) {
       const base = baseCallOf({ call })
       if (!base || !(event.days[base] || event.bonus[base])) continue
-      if ((newest[base]?.spot?.timeInMillis ?? -Infinity) < (spot.spot?.timeInMillis ?? 0)) newest[base] = spot
+      const byMode = (newest[base] ??= {})
+      if ((byMode[mode]?.spot?.timeInMillis ?? -Infinity) < (spot.spot?.timeInMillis ?? 0)) byMode[mode] = spot
     }
   }
-  return newest
+  const time = (spot: BoardSpot) => spot.spot?.timeInMillis ?? 0
+  return Object.fromEntries(Object.entries(newest).map(([call, byMode]) => [call, Object.values(byMode).sort((a, b) => time(b) - time(a))]))
 }
 
 /// "14.245" from 14245 kHz; a fraction of a kHz keeps its digit.
@@ -91,9 +102,11 @@ export function cardsFor(
   { edition, event }: { edition: string; event: Edition },
   qsos: Qso[],
   holder: string | undefined,
-  spots: Record<string, BoardSpot>,
+  spots: Record<string, BoardSpot[]>,
   now: number,
   t: ReturnType<typeof tFor>,
+  /// The mode being logged; unknown, every spot is in bold.
+  mode?: string,
 ) {
   const claims = qsos.flatMap(claimsForQso).filter((claim) => claim.edition === edition && (!holder || claim.holder === holder))
   const card = ([call, station]: [string, { label: string; emoji: string }]): GiftCard => {
@@ -101,10 +114,14 @@ export function cardsFor(
     const worked = mine.length > 0
     const confirmed = mine.some((claim) => claim.level === "confirmed")
     const detail = worked ? bandsAndModes(mine.map((claim) => ({ ref: claim.ref, band: claim.band, mode: claim.mode, level: claim.level }))) : undefined
-    const spot = spots[call]
-    const where = spot && typeof spot.freq === "number" ? [fmtMHz(spot.freq), spot.mode].filter(Boolean).join(" ") : undefined
-    const minutes = spot?.spot?.timeInMillis ? Math.max(0, Math.floor((now - spot.spot.timeInMillis) / 60_000)) : undefined
-    const spotText = where && (minutes == null ? where : `${where} · ${t("minutesAgo", { formatted: fmtInteger(minutes) })}`)
+    const onAir = (spots[call] ?? []).flatMap((spot) => {
+      if (typeof spot.freq !== "number") return []
+      const where = [fmtMHz(spot.freq), modeOf(spot.mode)].filter(Boolean).join(" ")
+      const minutes = spot.spot?.timeInMillis ? Math.max(0, Math.floor((now - spot.spot.timeInMillis) / 60_000)) : undefined
+      const strong = !mode || modeOf(spot.mode) === mode
+      return [{ where, text: minutes == null ? where : `${where} · ${t("minutesAgo", { formatted: fmtInteger(minutes) })}`, strong }]
+    })
+    const where = onAir.length ? onAir.map((each) => each.where).join(", ") : undefined
     return {
       call,
       emoji: station.emoji,
@@ -112,7 +129,7 @@ export function cardsFor(
       worked,
       confirmed,
       ...(detail ? { detail } : {}),
-      ...(spotText ? { spot: spotText } : {}),
+      ...(onAir.length ? { spots: onAir.map(({ text, strong }) => ({ text, strong })) } : {}),
       description: [call, station.label, t(confirmed ? "confirmed" : worked ? "worked" : "notWorked"), ...(detail ? [detail] : []), ...(where ? [t("onAir", { where })] : [])].join(", "),
     }
   }
@@ -137,7 +154,12 @@ export function holderOf(operation: Record<string, JSONValue> | undefined): stri
   return typeof operation?.stationCall === "string" ? baseCallOf({ call: operation.stationCall.split(",")[0] }) : undefined
 }
 
-async function spotsNow(event: Edition, now: number, ctx: Ctx): Promise<Record<string, BoardSpot>> {
+/// The spot a tap tunes to: the one in the mode being logged, else the newest.
+export function spotToTune(spots: BoardSpot[] | undefined, mode: string | undefined): BoardSpot | undefined {
+  return (mode && spots?.find((spot) => modeOf(spot.mode) === mode)) || spots?.[0]
+}
+
+async function spotsNow(event: Edition, now: number, ctx: Ctx): Promise<Record<string, BoardSpot[]>> {
   if (now < event.from || now >= event.until || !ctx.getSpots) return {}
   return spotsOf(event, await ctx.getSpots({ filter: "sources", maxAgeMinutes: SPOT_MINUTES }), now)
 }
@@ -164,9 +186,16 @@ export function twelveDaysPanel(host: PanelHost): PanelHook {
       const at = editionAt(now)
       const operation = args.operation as Record<string, JSONValue> | undefined
       const [qsos, spots] = await Promise.all([contactsIn(at.event, operation, ctx), spotsNow(at.event, now, ctx)])
-      const content = cardsFor(at, qsos, holderOf(operation), spots, now, t)
+      const content = cardsFor(at, qsos, holderOf(operation), spots, now, t, modeOf(args.qso?.mode))
       const environment = (args.environment as SceneEnvironment | undefined) ?? FALLBACK_ENVIRONMENT
-      return { kind: "scene", title: t("panelTab"), scene: giftsScene(content, environment, lookFor(args.config, args.environment)) }
+      const spotted = Object.values(spots).some((each) => each.length > 0)
+      return {
+        kind: "scene",
+        title: t("panelTab"),
+        scene: giftsScene(content, environment, lookFor(args.config, args.environment)),
+        // The mode being logged, only while there is a spot to bold.
+        ...(spotted ? { triggers: ["qso"] } : {}),
+      }
     },
 
     // `openUrl` (extension API 31) is newer than the SDK's types here.
@@ -175,7 +204,7 @@ export function twelveDaysPanel(host: PanelHost): PanelHook {
       const call = args.event.controlId.startsWith("card-") ? args.event.controlId.slice("card-".length) : undefined
       if (!call || args.event.action !== "pick") return { values: {} }
       const now = args.clock?.nowMillis ?? Date.now()
-      const spot = (await spotsNow(editionAt(now).event, now, ctx))[call]
+      const spot = spotToTune((await spotsNow(editionAt(now).event, now, ctx))[call], modeOf(args.qso?.mode))
       const theirs = spot ? String(spot.their.call).split(",").find((each) => baseCallOf({ call: each }) === call) : undefined
       const operationUuid = typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined
       const where = operationUuid ? { operationUuid } : {}
