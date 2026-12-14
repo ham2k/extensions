@@ -80,15 +80,27 @@ function forFilename(call: string): string {
   return call.replace(/[^A-Z0-9]+/g, "_")
 }
 
-/// `W2R-KI2D-20261214.adi`, by the last contact; `W2R-20261214.adi` when no
-/// operator is known.
-export function filenameFor(operation: Record<string, JSONValue>, qsos: Record<string, JSONValue>[]): string | undefined {
+/// `W2R-KI2D-20261214`, after the station, the last contact's operator and
+/// that contact's local date; `W2R-20261214` when no operator is known.
+export function nameFor(operation: Record<string, JSONValue>, qsos: Record<string, JSONValue>[]): string | undefined {
   const station = eventStationOf(operation)
   const last = contactsOf(qsos).at(-1)
   if (!station || !last) return undefined
   const operator = operatorOf(last, operation)
-  const parts = [station, ...(operator ? [forFilename(operator)] : []), localDateCompact(last.startAtMillis as number)]
-  return `${parts.join("-")}.adi`
+  return [station, ...(operator ? [forFilename(operator)] : []), localDateCompact(last.startAtMillis as number)].join("-")
+}
+
+/// The app names an export from its type's filename template, never from
+/// the option's `filename`, and a template reads only the fixed `log`
+/// values. So the option hands the whole name over as `log.activity`, and
+/// the type's own templates are just that. An operator who turns on custom
+/// templates for the type can still change it.
+export const FILENAME_TEMPLATE = "{{ log.activity }}"
+
+/// `W2R-KI2D-20261214.adi`.
+export function filenameFor(operation: Record<string, JSONValue>, qsos: Record<string, JSONValue>[]): string | undefined {
+  const name = nameFor(operation, qsos)
+  return name ? `${name}.adi` : undefined
 }
 
 function field(name: string, value: string | undefined): string {
@@ -118,22 +130,24 @@ export function adifFor(operation: Record<string, JSONValue>, qsos: Record<strin
 }
 
 export const activatorExportHook: ExportHook = {
-  // The file holds fixed fields, so none of the export settings change it;
-  // the type is still listed, as every export's is.
+  // The file holds fixed fields, so of the export settings only the
+  // filename templates change it.
   async getExportTypes(_args, ctx) {
-    return [exportTypeDefinition(ACTIVATION_TYPE, "adif", tFor({ locale: ctx?.locale })("jamesExportType"))]
+    const label = tFor({ locale: ctx?.locale })("jamesExportType")
+    return [exportTypeDefinition(ACTIVATION_TYPE, "adif", label, { filenameTemplate: FILENAME_TEMPLATE, compactFilenameTemplate: FILENAME_TEMPLATE, titleTemplate: FILENAME_TEMPLATE })]
   },
   async suggestExportOptions({ operation, qsos }, ctx) {
     // The Chasing view asks with no operation of its own: a hunter's log.
     if (typeof operation.uuid !== "string" || !operation.uuid) return []
-    const filename = filenameFor(operation, qsos)
-    if (!filename) return []
+    const name = nameFor(operation, qsos)
+    if (!name) return []
     const t = tFor(ctx)
     const option: ExportOption = {
       exportType: EXPORT_TYPE,
       format: "adif",
       label: t("jamesExportLabel"),
-      filename,
+      filename: `${name}.adi`,
+      templateData: { activity: name },
       icon: "gift",
       color: "#c62828",
       qsoCount: contactsOf(qsos).length,

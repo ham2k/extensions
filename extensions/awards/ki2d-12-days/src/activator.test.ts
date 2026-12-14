@@ -8,6 +8,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
+import { prepareExportOption, resolveExportSettings } from "@ham2k/extension-sdk"
 import type { HookContext, JSONValue } from "@ham2k/extension-sdk"
 
 import { EXPORT_TYPE, activatorExportHook, adifFor, eventStationOf, filenameFor, localDateCompact } from "./activator.ts"
@@ -58,6 +59,21 @@ test("the file is named after the station, the operator and the last contact's l
   assert.equal(filenameFor(operation(), handedOver), `W2R-N2ABC_P-${localDateCompact(DEC_15 + 60_000)}.adi`)
   const noOperator = QSOS.map((q) => ({ ...q, our: { call: "W2R" } }))
   assert.equal(filenameFor(operation({ operatorCall: null }), noOperator), `W2R-${localDateCompact(DEC_15)}.adi`)
+})
+
+test("the app names the file as the organizer asks, compact file names or not", async () => {
+  // As the app does: the type's settings, then the option rendered by them.
+  const [type] = await activatorExportHook.getExportTypes!({}, ctx)
+  const named = async (op: Record<string, JSONValue>, qsos: Record<string, JSONValue>[], compact: boolean) => {
+    const [option] = await activatorExportHook.suggestExportOptions!({ operation: op, qsos }, ctx)
+    return prepareExportOption({ ...option, exportSettings: resolveExportSettings(type) }, op, qsos, compact).filename
+  }
+  for (const compact of [false, true]) {
+    assert.equal(await named(operation(), QSOS, compact), `W2R-KI2D-${localDateCompact(DEC_15)}.adi`)
+    assert.equal(await named(operation({ stationCall: "W2R/4" }), QSOS, compact), `W2R-KI2D-${localDateCompact(DEC_15)}.adi`)
+    const noOperator = QSOS.map((q) => ({ ...q, our: { call: "W2R" } }))
+    assert.equal(await named(operation({ operatorCall: null }), noOperator, compact), `W2R-${localDateCompact(DEC_15)}.adi`)
+  }
 })
 
 test("the local date follows the device's clock", () => {
