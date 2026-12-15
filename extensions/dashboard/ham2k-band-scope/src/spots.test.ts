@@ -357,6 +357,10 @@ test("the scope draws the standard colors over black whatever the theme, or a th
   assert.notEqual(dark.traceColor, theme.tertiary)
   assert.ok(contrast(dark.traceColor!, "#000000") >= 4.5, "the deep rose lightened to read on black")
   assert.deepEqual((await render({ colors: "sepia" })).waterfallColors, standard, "a style it does not know is the standard one")
+  // A placement saved with a hue for its waterfall alone keeps it, over dark; its trace's hue goes with the standard.
+  assert.deepEqual((await render({ waterfall: "tertiary", trace: "secondary" })).waterfallColors, dark.waterfallColors)
+  assert.deepEqual((await render({ waterfall: "standard", trace: "secondary" })).waterfallColors, standard)
+  assert.deepEqual((await render({ colors: "primary-light", waterfall: "tertiary" })).backgroundColor, "#ffffff", "the one choice wins once made")
   // A theme that names no tertiary draws its primary instead.
   const { tertiary: _, ...plain } = instrumentColors
   assert.equal(scopePalette(plain, "tertiary-dark").trace.line, scopePalette(plain, "primary-dark").trace.line)

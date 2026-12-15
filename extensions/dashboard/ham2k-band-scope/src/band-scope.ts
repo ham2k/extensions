@@ -268,10 +268,20 @@ export function settingsFrom(config: Record<string, JSONValue>): Settings {
     age: [10, 30, 60].includes(numberIn(config.age) ?? 0) ? numberIn(config.age)! : defaultSettings.age,
     spotLevel: clamp(numberIn(config.spotLevel) ?? defaultSettings.spotLevel, -60, 120),
     plan: config.plan === "none" || config.plan === "edges" || config.plan === "all" ? config.plan : defaultSettings.plan,
-    colors: SCOPE_COLORS.includes(config.colors as ScopeColors) ? (config.colors as ScopeColors) : defaultSettings.colors,
+    colors: colorsFrom(config),
     ...radioFrom(config),
     ...(typeof config.scope === "string" && config.scope ? { scope: config.scope } : {}),
   }
+}
+
+/**
+ * The colours the form picks. A placement saved before there was one choice, with a theme's hue for
+ * its waterfall, keeps that hue, over dark; one with the standard waterfall keeps the standard.
+ */
+function colorsFrom(config: Record<string, JSONValue>): ScopeColors {
+  if (SCOPE_COLORS.includes(config.colors as ScopeColors)) return config.colors as ScopeColors
+  const hue = config.waterfall
+  return hue === "primary" || hue === "secondary" || hue === "tertiary" ? `${hue}-dark` : defaultSettings.colors
 }
 
 /**
