@@ -4,6 +4,7 @@
 import { host as sdkHost } from '@ham2k/extension-sdk'
 import {
   LotwNotSentError,
+  LotwNetworkError,
   type LotwUploadRequest,
   type LotwUploadTransport,
   LotwUploadTransportError,
@@ -15,17 +16,17 @@ export const maxLotwRequestBytes = 16 * 1024 * 1024
 const endpoint = 'https://lotw.arrl.org/lotw/upload'
 const invalidRequest = 'Could not prepare the LoTW upload request, so nothing was sent.'
 
-function uploadFailureDetail(error: unknown): string {
+function uploadFailure(error: unknown): LotwUploadTransportError {
   // HaLo passes fetch exceptions across the bridge as text. Recognize its
   // known forms without passing through text that may contain private data.
   const message = error instanceof Error ? error.message : ''
-  if (/^TimeoutException(?: after [\d:.]+)?:/.test(message)) return 'Request timed out'
+  if (/^TimeoutException(?: after [\d:.]+)?:/.test(message)) return new LotwNetworkError('Request timed out')
   const redirect = /^ExtensionHostException: fetch refused: 'lotw\.arrl\.org' answered (301|302|303|307|308), and the request does not follow redirects$/.exec(
     message,
   )
-  if (redirect) return `Redirect refused (HTTP ${redirect[1]})`
-  if (/^ClientException(?::| with )/.test(message)) return 'Network request failed'
-  return 'Upload request failed'
+  if (redirect) return new LotwUploadTransportError(`Redirect refused (HTTP ${redirect[1]})`)
+  if (/^ClientException(?::| with )/.test(message)) return new LotwNetworkError('Network request failed')
+  return new LotwUploadTransportError('Upload request failed')
 }
 
 function validateRequest(request: LotwUploadRequest): void {
@@ -68,7 +69,7 @@ export function createLotwHostAdapters(host: Pick<LotwHostPorts, 'fetch'> = sdkH
       } catch (error) {
         // A redirect or a lost reply may follow delivery. The caller decides
         // what to do with an uncertain result; this adapter never retries.
-        throw new LotwUploadTransportError(uploadFailureDetail(error))
+        throw uploadFailure(error)
       }
     },
   }

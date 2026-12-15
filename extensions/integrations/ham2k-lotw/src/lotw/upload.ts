@@ -8,6 +8,9 @@ export class LotwNotSentError extends Error {}
 /** An upload transport error with a diagnostic safe to show in HaLo. */
 export class LotwUploadTransportError extends Error {}
 
+/** A lost connection or timeout, not a redirect or a local refusal. */
+export class LotwNetworkError extends LotwUploadTransportError {}
+
 export type LotwUploadResult =
   | { state: 'queued' }
   | { state: 'rejected'; message?: string }
@@ -43,7 +46,8 @@ function hasBytes(body: Uint8Array, needle: Uint8Array): boolean {
   return false
 }
 
-function multipart(tq8: Uint8Array): Pick<LotwUploadRequest, 'headers' | 'body'> {
+function multipart(tq8: Uint8Array, filename: string): Pick<LotwUploadRequest, 'headers' | 'body'> {
+  if (!/^[A-Za-z0-9_-]+\.tq8$/.test(filename)) throw new Error('Invalid LoTW filename')
   let attempt = 0
   let boundary = `${BOUNDARY_PREFIX}${attempt}`
   while (hasBytes(tq8, ascii(boundary))) {
@@ -52,7 +56,7 @@ function multipart(tq8: Uint8Array): Pick<LotwUploadRequest, 'headers' | 'body'>
     boundary = `${BOUNDARY_PREFIX}${attempt}`
   }
   const header = ascii(
-    `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="ham2k-log.tq8"\r\n` +
+    `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="${filename}"\r\n` +
       'Content-Type: application/octet-stream\r\n\r\n',
   )
   const footer = ascii(`\r\n--${boundary}--\r\n`)
@@ -111,24 +115,48 @@ export function parseLotwUploadResponse(status: number, body: string): LotwUploa
 
 export async function uploadLotwTq8(
   tq8: Uint8Array,
+  filename: string,
   transport: LotwUploadTransport,
+  timeLeft: () => number,
 ): Promise<LotwUploadResult> {
   requireTq8Bytes(tq8)
-  const request = multipart(tq8)
-  try {
-    const { status, body } = await transport({
-      ...request,
-      url: ENDPOINT,
-      method: 'POST',
-      redirect: 'error',
-      timeout: 30_000,
-    })
-    return parseLotwUploadResponse(status, body)
-  } catch (error) {
-    if (error instanceof LotwNotSentError) throw error
-    // A transport failure can happen after LoTW receives the file.
-    const detail =
-      error instanceof LotwUploadTransportError ? error.message : 'Upload request failed'
-    return { state: 'unknown', detail }
+  // LoTW recognizes a duplicate by the signed file's MD5. Retry once from
+  // the same bytes, never by signing the contacts or compressing them again.
+  const request: Omit<LotwUploadRequest, 'timeout'> = {
+    ...multipart(tq8, filename),
+    url: ENDPOINT,
+    method: 'POST',
+    redirect: 'error',
+  }
+  let firstFailure: LotwUploadResult | undefined
+  for (;;) {
+    try {
+      // The host sets a body-size-aware timeout. Clamp it only to the time
+      // left in this push, including on a second attempt.
+      const { status, body } = await transport({ ...request, timeout: Math.floor(timeLeft()) })
+      const result = parseLotwUploadResponse(status, body)
+      // A refusal of the retry does not tell us whether the first POST landed.
+      if (firstFailure && result.state === 'rejected') return firstFailure
+      if (
+        firstFailure ||
+        ![500, 502, 503, 504].includes(status) ||
+        body.length > MAX_RESPONSE_LENGTH ||
+        /\.UPL\./i.test(body)
+      ) {
+        return result
+      }
+      firstFailure = result
+    } catch (error) {
+      if (error instanceof LotwNotSentError) {
+        // The retry may have run out of time, but the first POST went out.
+        if (firstFailure) return firstFailure
+        throw error
+      }
+      const detail =
+        error instanceof LotwUploadTransportError ? error.message : 'Upload request failed'
+      const result: LotwUploadResult = { state: 'unknown', detail }
+      if (firstFailure || !(error instanceof LotwNetworkError)) return result
+      firstFailure = result
+    }
   }
 }
