@@ -13,19 +13,24 @@
 // draft changes with every pause in typing, and asking for it renders the
 // pane each time.
 //
-// What is worked comes from the log itself, through the same claims the
-// checklist keeps (./program.ts), so the pane needs no chasing turned on.
-// It reads every operation with contacts in the event's window, and counts
-// those made by the station of the operation in front, the checklist's
-// holder; with no operation open, every station's.
+// What is worked is the checklist the app keeps for this program, where it
+// keeps one (`ctx.getChecklist`). Elsewhere, chasing off or an app older than
+// that, it comes from the log through the same claims (./program.ts): every
+// operation with contacts in the event's window, each contact claimed once
+// and remembered, since a pane rendering on every spot cannot afford to claim
+// the whole window each time. Either way it counts the station of the
+// operation in front, the checklist's holder; with no operation open, every
+// station's.
 
-import type { BoardSpot, HookContext, JSONValue, PanelHook, PanelRenderArgs, PanelSceneEventResult, SettingsField, SuggestedQso } from "@ham2k/extension-sdk"
+import type { BoardSpot, HookContext, JSONValue, PanelHook, PanelRenderArgs, PanelSceneEventResult, QsoClaim, SettingsField, SuggestedQso } from "@ham2k/extension-sdk"
 import { fmtInteger } from "@ham2k/lib-format-tools"
 
 import { modeOf } from "./activator.ts"
-import { BACKGROUND } from "./background.ts"
 import { tFor } from "./i18n.ts"
 import { awardOf, bandsAndModes, baseCallOf, claimsForQso, editionAt, headlineOf, type Edition } from "./program.ts"
+import { CHECKLIST_TRIGGER, type ChecklistCtx, type ChecklistSlot } from "./sdkGap.ts"
+
+import manifest from "../manifest.json" with { type: "json" }
 import { FALLBACK_COLORS, FALLBACK_ENVIRONMENT, type GiftCard, type Look, appLook, festiveLook, giftsScene, type SceneEnvironment } from "./scene.ts"
 
 export const PANEL_KEY = "gifts"
@@ -35,6 +40,12 @@ export const CERTIFICATE_URL = "https://www.qrz.com/db/K2RYD"
 
 /// Spots older than this are not shown on a card.
 export const SPOT_MINUTES = 20
+
+/// The festive look's picture, a winter village with the twelve gifts in it:
+/// a file in the bundle, so a render sends its name and not its bytes. A
+/// bundle served by h2kext-dev has no assets/, and draws a broken picture.
+/// 900×1200 WebP, made with `cwebp -q 65 -resize 900 1200 <source>.png`.
+export const BACKDROP = "assets/background.webp"
 
 /// How a placement is drawn: festive, following the app's light or dark;
 /// festive at night whatever the app's brightness; or in the app's colors.
@@ -46,7 +57,7 @@ function lookField(t: ReturnType<typeof tFor>): SettingsField {
 
 export function lookFor(config: Record<string, JSONValue> | undefined, environment: PanelRenderArgs["environment"]): Look {
   if (config?.look === "app") return appLook(environment?.colors ?? FALLBACK_COLORS)
-  return { ...festiveLook(config?.look === "night" ? "dark" : (environment?.brightness ?? "light")), backdrop: BACKGROUND }
+  return { ...festiveLook(config?.look === "night" ? "dark" : (environment?.brightness ?? "light")), backdrop: BACKDROP }
 }
 
 /// The host calls a tap makes, passed in so a test can stand in for them.
@@ -55,8 +66,32 @@ export interface PanelHost {
   updateDraft(patch: Record<string, JSONValue | null>, options?: { replace?: boolean; operationUuid?: string }): Promise<{ accepted: boolean }>
 }
 
-type Ctx = Pick<HookContext, "locale" | "getQsos" | "listOperations" | "getSpots">
+type Ctx = Pick<HookContext, "locale" | "getQsos" | "listOperations" | "getSpots"> & ChecklistCtx
 type Qso = Record<string, JSONValue>
+
+/// One slot a contact fills, as the cards read it.
+export type Claim = Pick<ChecklistSlot, "holder" | "ref" | "band" | "mode" | "level">
+
+/// What each contact claims, by the contact itself: `getQsos` hands out the
+/// same frozen contact until it changes, so a contact is claimed once, and an
+/// edited one, a new object, again.
+const claimedBy = new WeakMap<Qso, QsoClaim[]>()
+
+/// The slots [qsos] fill in [edition].
+export function claimsFromLog(qsos: Qso[], edition: string): Claim[] {
+  return qsos.flatMap((qso) => {
+    let claims = claimedBy.get(qso)
+    if (!claims) claimedBy.set(qso, (claims = claimsForQso(qso)))
+    return claims.filter((claim) => claim.edition === edition)
+  })
+}
+
+/// The slots filled in [at]'s edition: the app's checklist where it keeps
+/// one, else the log's.
+export async function claimsIn(at: { edition: string; event: Edition }, operation: Record<string, JSONValue> | undefined, ctx: Ctx): Promise<Claim[]> {
+  const kept = await ctx.getChecklist?.({ program: manifest.key, edition: at.edition })
+  return kept ?? claimsFromLog(await contactsIn(at.event, operation, ctx), at.edition)
+}
 
 /// The contacts made in [event]'s window: those of every operation with
 /// contacts in it, or, on a host that cannot list operations, the open one's.
@@ -96,11 +131,11 @@ export function fmtMHz(khz: number): string {
   return (khz / 1000).toFixed(Number.isInteger(khz) ? 3 : 4)
 }
 
-/// What the panel shows, from the contacts, the holder they count for, and
-/// the stations' spots.
+/// What the panel shows, from the slots filled in [edition], the holder they
+/// count for, and the stations' spots.
 export function cardsFor(
   { edition, event }: { edition: string; event: Edition },
-  qsos: Qso[],
+  filled: Claim[],
   holder: string | undefined,
   spots: Record<string, BoardSpot[]>,
   now: number,
@@ -108,7 +143,7 @@ export function cardsFor(
   /// The mode being logged; unknown, every spot is in bold.
   mode?: string,
 ) {
-  const claims = qsos.flatMap(claimsForQso).filter((claim) => claim.edition === edition && (!holder || claim.holder === holder))
+  const claims = filled.filter((claim) => !holder || claim.holder === holder)
   const card = ([call, station]: [string, { label: string; emoji: string }]): GiftCard => {
     const mine = claims.filter((claim) => claim.ref === call)
     const worked = mine.length > 0
@@ -174,7 +209,9 @@ export function twelveDaysPanel(host: PanelHost): PanelHook {
           title: t("panelTitle"),
           description: t("panelDescription"),
           icon: "gift",
-          on: ["operation", "qsoLogged", "spots", "tick:3600"],
+          // `checklist` too: the checklist takes a contact in after `qsoLogged`
+          // has rendered without it.
+          on: ["operation", "qsoLogged", CHECKLIST_TRIGGER, "spots", "tick:3600"],
           form: [lookField(t)],
         },
       ]
@@ -185,8 +222,8 @@ export function twelveDaysPanel(host: PanelHost): PanelHook {
       const now = args.clock?.nowMillis ?? Date.now()
       const at = editionAt(now)
       const operation = args.operation as Record<string, JSONValue> | undefined
-      const [qsos, spots] = await Promise.all([contactsIn(at.event, operation, ctx), spotsNow(at.event, now, ctx)])
-      const content = cardsFor(at, qsos, holderOf(operation), spots, now, t, modeOf(args.qso?.mode))
+      const [claims, spots] = await Promise.all([claimsIn(at, operation, ctx), spotsNow(at.event, now, ctx)])
+      const content = cardsFor(at, claims, holderOf(operation), spots, now, t, modeOf(args.qso?.mode))
       const environment = (args.environment as SceneEnvironment | undefined) ?? FALLBACK_ENVIRONMENT
       const spotted = Object.values(spots).some((each) => each.length > 0)
       return {

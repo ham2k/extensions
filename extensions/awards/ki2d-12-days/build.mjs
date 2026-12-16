@@ -9,10 +9,15 @@
 //   node build.mjs && npx h2kext-pack build
 //
 // A `ki2d-` key follows the callsign convention, so no `--force-name` here.
+// The festive look's picture travels in `assets/`, which the packer carries
+// from `build/assets/`.
 
+import { cp } from 'node:fs/promises'
+import { join } from 'node:path'
 import { build } from 'esbuild'
 import { buildExtension } from '@ham2k/extension-tools'
 
 const { outDir } = await buildExtension(build, { dir: import.meta.dirname })
+await cp(join(import.meta.dirname, 'assets'), join(outDir, 'assets'), { recursive: true })
 
 console.log('built', outDir)

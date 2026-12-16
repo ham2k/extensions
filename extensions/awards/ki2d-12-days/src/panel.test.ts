@@ -12,7 +12,7 @@ import assert from "node:assert/strict"
 import type { BoardSpot, JSONValue, PanelRenderArgs, PanelScene, PanelSceneEvent, SuggestedQso } from "@ham2k/extension-sdk"
 
 import { tFor } from "./i18n.ts"
-import { cardsFor, contactsIn, fmtMHz, holderOf, spotToTune, spotsOf, twelveDaysPanel } from "./panel.ts"
+import { BACKDROP, cardsFor, claimsFromLog, claimsIn, contactsIn, fmtMHz, holderOf, lookFor, spotToTune, spotsOf, twelveDaysPanel } from "./panel.ts"
 import { EDITIONS } from "./program.ts"
 
 const t = tFor({ locale: "en" })
@@ -51,13 +51,72 @@ test("the log read takes every operation with contacts in the window, and only t
   )
 })
 
+// The checklist the app keeps is the point: a pane that read the log anyway
+// would claim every contact in the window on every spot, the cost it exists
+// to spare. Where the app keeps none, the log is the only way to count.
+test("what is worked is the app's checklist where it keeps one, else the log's", async () => {
+  let readLog = false
+  const log = {
+    listOperations: async () => [{ uuid: "home", startAtMillisMin: DEC_20, startAtMillisMax: DEC_20 }],
+    getQsos: async () => {
+      readLog = true
+      return [qso("W2T")]
+    },
+  }
+  const ctx = (extra: object) => ({ locale: "en", ...log, ...extra }) as unknown as Parameters<typeof claimsIn>[2]
+  const asked: Record<string, JSONValue>[] = []
+  const kept = await claimsIn(
+    at,
+    undefined,
+    ctx({
+      getChecklist: async (options: Record<string, JSONValue>) => {
+        asked.push(options)
+        return [{ holder: "KI2D", ref: "W2P", band: null, mode: null, level: "confirmed" }]
+      },
+    }),
+  )
+  assert.deepEqual(asked, [{ program: "ki2d-12-days", edition: "2026" }])
+  assert.equal(readLog, false, "with a checklist kept, the log is never read")
+  assert.deepEqual(cardsFor(at, kept, "KI2D", {}, DEC_20, t).days.map((gift) => [gift.call, gift.worked, gift.confirmed]).slice(0, 2), [
+    ["W2P", true, true],
+    ["W2T", false, false],
+  ])
+
+  const counted = await claimsIn(at, undefined, ctx({ getChecklist: async () => null }))
+  assert.equal(readLog, true)
+  assert.deepEqual(counted.map((claim) => claim.ref), ["W2T", "W2T"], "the station, and its band in its mode")
+  readLog = false
+  assert.equal((await claimsIn(at, undefined, ctx({}))).length, 2, "an app older than the checklist read")
+  assert.equal(readLog, true)
+})
+
+// Claims are remembered by the contact object, which the log copy replaces
+// when the contact changes: remembered by uuid instead, an edited contact
+// would keep counting what it no longer is.
+test("a contact edited is claimed again", () => {
+  const first = Object.freeze(qso("W2P"))
+  assert.deepEqual(claimsFromLog([first], "2026").map((claim) => claim.ref), ["W2P", "W2P"])
+  assert.deepEqual(claimsFromLog([first], "2026").map((claim) => claim.ref), ["W2P", "W2P"], "the same contact, the same claims")
+  const edited = Object.freeze(qso("W2P", { their: { call: "W2T" } }))
+  assert.deepEqual(claimsFromLog([edited], "2026").map((claim) => claim.ref), ["W2T", "W2T"])
+})
+
+// The picture's bytes in every render are what a spot-driven pane cannot
+// afford to send; its name, and the file in the bundle, are enough.
+test("the festive look names the backdrop in the bundle, and the bundle has it", async () => {
+  assert.equal(lookFor({}, undefined).backdrop, BACKDROP)
+  assert.equal(lookFor({ look: "app" }, undefined).backdrop, undefined)
+  const { stat } = await import("node:fs/promises")
+  assert.ok((await stat(new URL(`../${BACKDROP}`, import.meta.url))).size > 0)
+})
+
 test("a card is worked by the operation's own station only, with its bands, and a confirmation shows", () => {
   const qsos = [
     qso("W2P"),
     qso("W2P/4", { band: "40m", mode: "CW", qsl: { lotw: { received: true } } }),
     qso("W2T", { our: { call: "W2CLUB" } }),
   ]
-  const content = cardsFor(at, qsos, "KI2D", {}, DEC_20, t)
+  const content = cardsFor(at, claimsFromLog(qsos, "2026"), "KI2D", {}, DEC_20, t)
   const [w2p, w2t] = content.days
   assert.equal(w2p.worked, true)
   assert.equal(w2p.confirmed, true)
@@ -65,7 +124,7 @@ test("a card is worked by the operation's own station only, with its bands, and 
   assert.equal(w2t.worked, false, "a contact made as the club station is the club's")
   assert.equal(content.headline, "1 of 12 gifts · 6 days left")
   assert.equal(content.award, "Certificate")
-  assert.equal(cardsFor(at, qsos, undefined, {}, DEC_20, t).days[1].worked, true, "with no operation open, every station's count")
+  assert.equal(cardsFor(at, claimsFromLog(qsos, "2026"), undefined, {}, DEC_20, t).days[1].worked, true, "with no operation open, every station's count")
   // Contacts are logged under the first of several station calls; the whole
   // field matches none of them, and every card would read not worked.
   assert.equal(holderOf({ stationCall: "ki2d/p, K2XYZ" }), "KI2D")
@@ -150,7 +209,7 @@ test("the certificate opens K2RYD's page, who issues it", async () => {
   const event = { controlId: "certificate", action: "certificate", phase: "activate", sequence: 1 } as PanelSceneEvent
   const answer = await panel.onEvent!({ panelKey: "gifts", operation: {}, qsoCount: 0, config: {}, reason: "event", event }, { locale: "en" } as never)
   assert.equal((answer as { openUrl?: string }).openUrl, "https://www.qrz.com/db/K2RYD")
-  assert.equal(cardsFor(at, [qso("W2P")], "KI2D", {}, DEC_20, t).awardDescription, "Certificate, on K2RYD’s QRZ.com page")
+  assert.equal(cardsFor(at, claimsFromLog([qso("W2P")], "2026"), "KI2D", {}, DEC_20, t).awardDescription, "Certificate, on K2RYD’s QRZ.com page")
 })
 
 test("the panel renders a scene with a card and a button for every station", async () => {
@@ -161,4 +220,14 @@ test("the panel renders a scene with a card and a button for every station", asy
   const scene = (result as { scene: PanelScene }).scene
   assert.equal(scene.controls?.length, 14)
   assert.ok(scene.layers.some((layer) => layer.text?.literal === "🎄 12 Days of Christmas 2026"))
+})
+
+// The checklist takes a contact in a moment after it is logged: rendered at
+// `qsoLogged` alone, the card for the station just worked would stay unworked
+// until a spot or the hourly tick woke the pane.
+test("the pane wakes when the app's checklist changes, as well as when the log does", async () => {
+  const panel = twelveDaysPanel({ suggestQso: async () => ({ accepted: true }), updateDraft: async () => ({ accepted: true }) })
+  const [descriptor] = await panel.getPanels({} as never, { locale: "en" } as never)
+  assert.ok(descriptor.on?.includes("qsoLogged"))
+  assert.ok(descriptor.on?.includes("checklist" as never))
 })
