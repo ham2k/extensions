@@ -3,6 +3,7 @@
   "cases": [
     { "label": "standard, light app", "width": 900, "height": 300 },
     { "label": "standard, dark app", "width": 900, "height": 300, "app": "dark" },
+    { "label": "CW, dark app", "width": 900, "height": 300, "app": "dark", "radio": { "frequencyHz": 14030000, "mode": "CW" } },
     { "label": "primary over dark, light app", "width": 900, "height": 300, "config": { "colors": "primary-dark" } },
     { "label": "primary over light, dark app", "width": 900, "height": 300, "app": "dark", "config": { "colors": "primary-light" } },
     { "label": "tertiary over dark, dark app", "width": 900, "height": 300, "app": "dark", "config": { "colors": "tertiary-dark" } },

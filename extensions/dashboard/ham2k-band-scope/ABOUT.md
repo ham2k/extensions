@@ -6,7 +6,7 @@ Click the spectrum or the waterfall to tune there, or turn the mouse wheel. Clic
 
 ## Look around
 
-Drag along the frequency scale to zoom, and drag the picture to pan. Drag the scale up or down to give the spectrum or the waterfall more room.
+Drag along the frequency scale to zoom, and drag the picture to pan. Drag the scale up or down to give the spectrum or the waterfall more room. For each mode, the scope remembers your zoom, how much room the spectrum and the waterfall get and how fast the waterfall runs; for each band, how bright you set them.
 
 ## Set it up
 

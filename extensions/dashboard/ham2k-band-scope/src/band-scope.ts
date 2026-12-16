@@ -5,10 +5,11 @@
 // tunes, a drag along the scale zooms and across it resizes, a drag on the
 // picture pans (extension API 17) — so this panel only lays the scope out,
 // takes its settings from the pane's own form, behind its gear, keeps
-// the zoom, the split and the levels the operator left, and marks the band
+// the zoom, the split and the waterfall's speed the operator left in each
+// mode and the levels on each band, and marks the band
 // plan and the spots on the band, a click on a spot working it as a Spots
 // Panel tap does.
-import { bandForFrequency } from "@ham2k/lib-operation-data"
+import { bandForExactFrequencyInMHz } from "@ham2k/lib-operation-data"
 import type {
   FormHeader,
   HookContext,
@@ -71,22 +72,36 @@ export interface Settings {
   /** An SDR or a Flex the radio is drawn through, by its id from `$core.scopes`; absent, the radio's own scope. */
   scope?: string
 }
-/** What the operator dragged on one receiver's scope, kept for the session over the settings. */
-export interface RadioView {
+/** What the operator dragged on a scope in one mode: kept with the pane, in `byMode`, over the settings. */
+export interface ModeView {
   /** The width the operator zoomed to, in Hz; absent, the whole sweep. */
   span?: number
   /** The spectrum's share of the height. */
   split?: number
-  /** The spectrum's floor and height in dB, and the waterfall's rows a second, from the level strip. */
+  /** The waterfall's rows a second, from the level strip. */
+  rows?: number
+}
+/** What the operator dragged on a scope on one band: kept with the pane, in `byBand`, over the settings. */
+export interface BandView {
+  /** The spectrum's floor and height in dB, from the level strip. */
   floor?: number
   range?: number
-  rows?: number
+  /** dB added to the form's waterfall reference on this band, from an Alt-drag of its levels. */
+  waterfallShift?: number
+}
+/** One receiver's scope as the operator left it: its mode's view and its band's. */
+export type RadioView = ModeView & BandView
+/** Where a receiver's drags are kept: its mode's group and its band, each led by a second receiver's own key. */
+interface ViewKeys {
+  mode: string
+  band: string
 }
 interface PanelView {
   selection?: string
   defaultId?: string | null
   endpoints: Set<string>
-  views: Record<string, RadioView>
+  /** Each receiver's mode and band as last drawn, where a drag on its scope is kept. */
+  keys: Record<string, ViewKeys>
   /** The speed last sent to each receiver, so it is sent once per change of the form. */
   sent: Record<string, { speed?: Speed }>
   /** The spots each receiver's scope last marked, by annotation id, for a click to find. */
@@ -190,7 +205,7 @@ const form: (DescribedField | FormHeader)[] = [
     key: "floor",
     label: "Floor (dB)",
     value: 0,
-    description: "The spectrum's bottom edge, in dB above the noise the radio reports. Dragging the level strip moves it too.",
+    description: "The spectrum's bottom edge, in dB above the noise the radio reports. Dragging the level strip sets it for the band you're on.",
   },
   {
     type: "field",
@@ -224,7 +239,7 @@ const form: (DescribedField | FormHeader)[] = [
     key: "waterfallRef",
     label: "Waterfall reference level (dB)",
     value: 0,
-    description: "Higher brightens the waterfall, lower darkens it; Alt-drag the waterfall's levels to set it by eye. The radio's own screen is left as it is.",
+    description: "Higher brightens the waterfall on every band, lower darkens it; Alt-drag the waterfall's levels to adjust the band you're on by eye. The radio's own screen is left as it is.",
   },
   {
     type: "field",
@@ -292,6 +307,93 @@ function radioFrom(config: Record<string, JSONValue>): { radio?: string } {
   const picked = config.radio
   if (picked === undefined || picked === null || picked === "A") return {}
   return { radio: typeof picked === "string" && picked ? picked : "-" }
+}
+
+/** The group of modes a scope's zoom, split and speed are kept for: both sidebands are one, as are the data modes. */
+export function modeGroup(mode: string | null | undefined): string {
+  const m = (mode ?? "").toUpperCase()
+  if (!m) return "other"
+  if (m.startsWith("CW")) return "cw"
+  const data = ["DATA", "DIG", "RTTY", "FSK", "PKT", "FT", "PSK"]
+  if (data.some((prefix) => m.startsWith(prefix)) || m.endsWith("-D")) return "data"
+  if (m.includes("LSB") || m.includes("USB") || m === "SSB") return "ssb"
+  if (m.startsWith("AM") || m === "SAM" || m === "DSB") return "am"
+  if (m.startsWith("FM") || m === "NFM" || m === "WFM") return "fm"
+  return "other"
+}
+
+/**
+ * The band [hz] is in, or none off the bands: looked up in kHz alone, where `bandForFrequency` would
+ * take 432 kHz for 432 MHz, and an NDB's levels or band plan would be 70 cm's.
+ */
+function bandAt(hz: number | null | undefined): string | undefined {
+  if (hz == null) return undefined
+  const band = bandForExactFrequencyInMHz(hz / 1000)
+  return band && band !== "other" ? band : undefined
+}
+
+/**
+ * The keys under which a receiver's drags are kept: its mode's group, and its band, `other` off the
+ * bands. A second receiver's (a Sub's) are its own, led by its key, as it may listen on another
+ * antenna; a lone radio's and a Main's are plain.
+ */
+export function viewKeys(radio: PanelRadioState): ViewKeys {
+  const channel = radio.channel?.key && radio.channel.key !== "main" ? `${radio.channel.key}/` : ""
+  return { mode: `${channel}${modeGroup(radio.mode)}`, band: `${channel}${bandAt(radio.frequencyHz) ?? "other"}` }
+}
+
+/** [key]'s entry in the pane's [table], as an object, or an empty one. */
+function entryIn(config: Record<string, JSONValue>, table: "byMode" | "byBand", key: string): Record<string, JSONValue> {
+  const all = config[table]
+  const entry = all && typeof all === "object" && !Array.isArray(all) ? all[key] : undefined
+  return entry && typeof entry === "object" && !Array.isArray(entry) ? entry : {}
+}
+
+/** A kept number, brought within what the scene takes; a stored zero, or nothing, is none. */
+function keptNumber(value: JSONValue | undefined, min: number, max: number): number | undefined {
+  const number = numberIn(value)
+  return number === undefined || number === 0 ? undefined : clamp(number, min, max)
+}
+
+/** The waterfall's reference on a receiver's band: the form's, moved by what an Alt-drag left there. */
+function waterfallRefOn(settings: Settings, view: RadioView): number {
+  return clamp(settings.waterfallRef + (view.waterfallShift ?? 0), -30, 30)
+}
+
+/** What the pane keeps for a receiver in [keys]' mode and on its band. */
+export function viewFrom(config: Record<string, JSONValue>, keys: ViewKeys): RadioView {
+  const mode = entryIn(config, "byMode", keys.mode),
+    band = entryIn(config, "byBand", keys.band)
+  const view: RadioView = {
+    span: keptNumber(mode.span, 1, 100_000_000),
+    split: keptNumber(mode.split, 0.1, 0.9),
+    rows: keptNumber(mode.rows, 0.1, 60),
+    floor: keptNumber(band.floor, -200, 200),
+    range: keptNumber(band.range, 1, 200),
+    waterfallShift: keptNumber(band.waterfallShift, -60, 60),
+  }
+  if (view.span !== undefined) view.span = Math.round(view.span)
+  return Object.fromEntries(Object.entries(view).filter(([, value]) => value !== undefined))
+}
+
+/**
+ * The pane's config with [change] made to [key]'s entry in [table], a value of undefined taking
+ * that one out: the whole table, as an event's answer writes it.
+ */
+function keptConfig(
+  config: Record<string, JSONValue>,
+  table: "byMode" | "byBand",
+  key: string,
+  change: Record<string, number | undefined>,
+): Record<string, JSONValue> {
+  const all = config[table] && typeof config[table] === "object" && !Array.isArray(config[table]) ? (config[table] as Record<string, JSONValue>) : {}
+  const entry: Record<string, JSONValue> = { ...entryIn(config, table, key) }
+  for (const [name, value] of Object.entries(change)) {
+    if (value === undefined) delete entry[name]
+    else entry[name] = value
+  }
+  const rest = Object.fromEntries(Object.entries(all).filter(([name]) => name !== key))
+  return { [table]: Object.keys(entry).length ? { ...rest, [key]: entry } : rest }
 }
 
 /** A sketch of the passband when the radio does not report its filter's edges. */
@@ -365,15 +467,19 @@ function radioScene(
     levelScale: { over: true, side: "end" },
     // 30 dB from the waterfall's floor: in the standard colours the noise stays at the pane's
     // surface, a signal 10 dB over it purple to blue, 20 dB over it cyan to green.
-    waterfallFloor: waterfallFloorDb - settings.waterfallRef,
+    waterfallFloor: waterfallFloorDb - waterfallRefOn(settings, view),
     waterfallRange: 30,
     waterfallColors: palette.waterfall,
-    center: hasFrequency
-      ? {
-          spectrum: { color: palette.tuned.line, width: 4 },
-          waterfall: { color: palette.tuned.line, width: 4 },
-        }
-      : {},
+    // On the spectrum alone in CW, AM and FM: the signal being copied sits right on the dial, and a
+    // line down the waterfall would cover its trail. In CW a thin one, beside a signal as narrow.
+    center: !hasFrequency
+      ? {}
+      : ["cw", "am", "fm"].includes(modeGroup(radio?.mode))
+        ? { spectrum: { color: palette.tuned.line, width: modeGroup(radio?.mode) === "cw" ? 2 : 4 } }
+        : {
+            spectrum: { color: palette.tuned.line, width: 4 },
+            waterfall: { color: palette.tuned.line, width: 4 },
+          },
     overlays: band
       ? [
           {
@@ -544,8 +650,8 @@ async function marksFor(
   const none = { marks: { annotations: [], layers: [] }, spots: [] }
   const shownHz = view.span ?? sweepWidth(radio)
   if (radio.frequencyHz == null || !shownHz || width <= 0) return none
-  const band = bandForFrequency(radio.frequencyHz / 1000)
-  if (!band || band === "other") return none
+  const band = bandAt(radio.frequencyHz)
+  if (!band) return none
   const part = settings.display === "waterfall" ? "waterfall" : "spectrum"
   const hzPerPx = shownHz / width
   const said = (await ctx.getBandAnnotations?.({ band })) ?? []
@@ -610,7 +716,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
   const viewFor = (instanceId = "") => {
     let view = views.get(instanceId)
     if (!view) {
-      view = { endpoints: new Set(), views: {}, sent: {}, spots: {} }
+      view = { endpoints: new Set(), keys: {}, sent: {}, spots: {} }
       views.set(instanceId, view)
     }
     return view
@@ -626,6 +732,8 @@ export function createBandScope(host: BandScopeHost): PanelHook {
           multiple: true,
           on: ["tick:2", "spots"],
           form,
+          // The zoom, split and waterfall speed dragged in each mode, and the levels on each band.
+          config: ["byMode", "byBand"],
         },
       ]
     },
@@ -641,6 +749,14 @@ export function createBandScope(host: BandScopeHost): PanelHook {
       }
       const shown = receivers(radio, available)
       view.endpoints = new Set(shown.map((receiver) => receiver?.id ?? ""))
+      // Each receiver drawn as the operator left it in its mode and on its band.
+      const views: Record<string, RadioView> = {}
+      view.keys = {}
+      for (const receiver of shown) {
+        if (!receiver?.id) continue
+        view.keys[receiver.id] = viewKeys(receiver)
+        views[receiver.id] = viewFrom(args.config, view.keys[receiver.id])
+      }
       for (const receiver of shown) await sendSettings(host, view, receiver, settings)
       // Only the receivers shown; each of two shown together has half the pane, under the picker.
       // The selection as the scene reads it: one no longer shown falls back to the radio's own.
@@ -659,7 +775,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
         const height = (args.environment.height - (shown.length === 2 ? 40 : 0)) / Math.max(1, visible.length)
         for (const receiver of visible) {
           if (!receiver?.id) continue
-          const found = await marksFor(ctx, receiver, settings, view.views[receiver.id] ?? {}, args.clock?.nowMillis ?? Date.now(), {
+          const found = await marksFor(ctx, receiver, settings, views[receiver.id] ?? {}, args.clock?.nowMillis ?? Date.now(), {
             width,
             height,
             fontFamily,
@@ -671,7 +787,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
         }
       }
       view.spots = spots
-      return { kind: "scene", scene: scene(radio, { ...view, settings, marks, palette }, available) }
+      return { kind: "scene", scene: scene(radio, { selection: view.selection, views, settings, marks, palette }, available) }
     },
     async onEvent(args) {
       const { action, value, text } = args.event
@@ -703,35 +819,36 @@ export function createBandScope(host: BandScopeHost): PanelHook {
         return await tuneAlone(host, id, spot, true)
       }
       if (command === "scope") {
-        const preferences = (view.views[id] ??= {})
-        // A pan is not kept: the radio will have moved by the time it is drawn again.
-        // 0 for any of them is a double click, on the scale or the level strip: the
-        // whole sweep, or the pane's settings, back. The rest are kept within what the
-        // scene takes, the app's own limits for a drag: kept narrower, the picture would
-        // snap back under the operator's hand.
+        // Kept with the pane, and so across sessions: the zoom, the split and the waterfall's speed
+        // for the receiver's mode, its levels for its band. A pan is not kept: the radio will have
+        // moved by the time it is drawn again.
+        // 0 for any of them is a double click, on the scale or the level strip: the whole sweep,
+        // or the pane's settings, back. The rest are kept within what the scene takes, the app's
+        // own limits for a drag: kept narrower, the picture would snap back under the operator's hand.
+        // Written once, where a drag ends: a stream of them would write the pane's config on every move.
         const { gesture } = args.event
-        if (typeof value !== "number" || !Number.isFinite(value)) return { values: {} }
-        if (gesture === "zoom") {
-          if (value > 0) preferences.span = Math.round(value)
-          else delete preferences.span
-        } else if (gesture === "split") {
-          preferences.split = clamp(value, 0.1, 0.9)
-        } else if (gesture === "floor") {
-          if (value !== 0) preferences.floor = clamp(value, -200, 200)
-          else delete preferences.floor
-        } else if (gesture === "range") {
-          if (value > 0) preferences.range = clamp(value, 1, 200)
-          else delete preferences.range
-        } else if (gesture === "speed") {
-          if (value > 0) preferences.rows = clamp(value, 0.1, 60)
-          else delete preferences.rows
-        } else if (gesture === "waterfallFloor") {
-          // An Alt-drag of the waterfall's levels is the form's reference, kept with the pane rather
-          // than for the session; written once, where the drag ends.
-          if (args.event.phase !== "commit") return { values: {} }
-          return { values: {}, config: { waterfallRef: clamp(Math.round((waterfallFloorDb - value) * 10) / 10, -30, 30) } }
-        }
-        return { values: {} }
+        if (args.event.phase !== "commit" || typeof value !== "number" || !Number.isFinite(value)) return { values: {} }
+        const kept = ["zoom", "split", "speed", "floor", "range", "waterfallFloor"]
+        if (!gesture || !kept.includes(gesture)) return { values: {} }
+        // Kept for the mode and band the receiver is in now: a drag just after a change of either
+        // comes before the render that would show it, and would be kept for the ones it left.
+        const settings = settingsFrom(args.config)
+        const now = await host.readRadio(id, settings.scope ? { scope: settings.scope } : undefined)
+        const keys = now?.id === id ? viewKeys(now) : view.keys[id]
+        if (!keys) return { values: {} }
+        const byMode = (change: Record<string, number | undefined>) => ({ values: {}, config: keptConfig(args.config, "byMode", keys.mode, change) })
+        const byBand = (change: Record<string, number | undefined>) => ({ values: {}, config: keptConfig(args.config, "byBand", keys.band, change) })
+        if (gesture === "zoom") return byMode({ span: value > 0 ? Math.round(value) : undefined })
+        if (gesture === "split") return byMode({ split: value > 0 ? clamp(value, 0.1, 0.9) : undefined })
+        if (gesture === "speed") return byMode({ rows: value > 0 ? clamp(value, 0.1, 60) : undefined })
+        // A double click on the strip gives back the form's levels, the waterfall's reference with them.
+        if (gesture === "floor") return byBand(value !== 0 ? { floor: clamp(value, -200, 200) } : { floor: undefined, waterfallShift: undefined })
+        if (gesture === "range") return byBand({ range: value > 0 ? clamp(value, 1, 200) : undefined })
+        // An Alt-drag of the waterfall's levels: the band's own step from the form's reference, so a
+        // change of the form still moves every band.
+        const ref = clamp(Math.round((waterfallFloorDb - value) * 10) / 10, -30, 30)
+        const shift = Math.round((ref - settings.waterfallRef) * 10) / 10
+        return byBand({ waterfallShift: shift !== 0 ? shift : undefined })
       }
       return { values: {} }
     },

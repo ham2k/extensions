@@ -123,13 +123,18 @@ function harness(board: BoardSpot[], said: HeldBandAnnotation[] = plan20()) {
     environment,
     clock: { nowMillis: now, realNowMillis: now },
   })
+  // What the pane keeps, as the app does: an event's answer writes it, and every render and event after reads it.
+  const kept: PanelRenderArgs["config"] = {}
   const render = async (config: PanelRenderArgs["config"] = {}) => {
-    const content = await hook.render(args(config), ctx)
+    const content = await hook.render(args({ ...kept, ...config }), ctx)
     assert.equal(content.kind, "scene")
     return (content as { scene: PanelScene }).scene.controls!.find((c) => c.id === "spectrum")!
   }
-  const event = (event: Partial<PanelSceneEvent>) =>
-    hook.onEvent!({ ...args(), event: { controlId: "spectrum", phase: "commit", sequence: 1, action: "", ...event } }, ctx)
+  const event = async (event: Partial<PanelSceneEvent>) => {
+    const answer = await hook.onEvent!({ ...args(kept), event: { controlId: "spectrum", phase: "commit", sequence: 1, action: "", ...event } }, ctx)
+    Object.assign(kept, answer.config)
+    return answer
+  }
   /** Holds every fetch of the spots until the function returned is called. */
   const hold = () => {
     let release = () => {}

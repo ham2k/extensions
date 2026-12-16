@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import type { PanelEnvironment, PanelRadioSpectrum, PanelRadioState, PanelRenderArgs, PanelScene, PanelSceneLayoutNode } from "@ham2k/extension-sdk"
 import type { HookContext } from "@ham2k/extension-sdk"
 import { annotationsFor } from "../../../spots/ham2k-band-plan/src/plan.ts"
-import { createBandScope, scene, settingsFrom, type BandScopeHost } from "./band-scope.ts"
+import { createBandScope, modeGroup, scene, settingsFrom, viewFrom, viewKeys, type BandScopeHost } from "./band-scope.ts"
 
 const spectrum: PanelRadioSpectrum = {
   problem: null,
@@ -313,8 +313,8 @@ test("single radios and unrelated devices retain the designated-radio view", () 
   }
 })
 
-test("the zoom, the split and the levels the operator left are kept per radio and pane, and a double click gives the settings back", async (t) => {
-  const radios = dualRadios()
+test("the zoom, the split and the speed are kept per mode, the levels per band, with the pane; a double click gives the settings back", async (t) => {
+  let radios = dualRadios()
   const host = fakeHost(
     () => radios,
     () => radios[0],
@@ -323,9 +323,11 @@ test("the zoom, the split and the levels the operator left are kept per radio an
     throw new Error("a kept zoom or level must not command the scope")
   })
   const hook = createBandScope(host)
-  const config = { floor: 6, rows: 15 }
+  const settings = { floor: 6, rows: 15 }
+  // What each pane keeps, as the app does: an event's answer writes it, and every render and event after reads it.
+  const kept: Record<string, PanelRenderArgs["config"]> = { one: { ...settings }, two: { ...settings } }
   const render = async (instanceId = "one") => {
-    const content = await hook.render(args(instanceId, config), context)
+    const content = await hook.render(args(instanceId, kept[instanceId]), context)
     if (content.kind !== "scene") throw new Error("Expected scene")
     assertValidControls(content.scene)
     return content.scene
@@ -338,11 +340,16 @@ test("the zoom, the split and the levels the operator left are kept per radio an
     phase: "change" | "commit" = "commit",
   ) => {
     const answer = await hook.onEvent!(
-      { ...args("one", config), event: { controlId: scope, action: byId(panel, scope).event!, phase, sequence: 1, gesture, value } },
+      { ...args("one", kept.one), event: { controlId: scope, action: byId(panel, scope).event!, phase, sequence: 1, gesture, value } },
       context,
     )
+    Object.assign(kept.one, answer.config)
     panel = await render()
     return answer
+  }
+  const drawn = () => {
+    const control = byId(panel, scope)
+    return [control.span, control.split, control.floor, control.range, control.waterfallSpeed]
   }
   await told("zoom", 36787.9)
   await told("split", 0.62)
@@ -351,21 +358,42 @@ test("the zoom, the split and the levels the operator left are kept per radio an
   await told("floor", 120)
   await told("range", 70)
   await told("speed", 45)
-  assert.deepEqual(
-    [byId(panel, scope).span, byId(panel, scope).split, byId(panel, scope).floor, byId(panel, scope).range, byId(panel, scope).waterfallSpeed],
-    [36788, 0.62, 120, 70, 45],
-  )
+  assert.deepEqual(drawn(), [36788, 0.62, 120, 70, 45])
+  assert.deepEqual(kept.one.byMode, { cw: { span: 36788, split: 0.62, rows: 45 } }, "the zoom, the split and the speed are CW's")
+  assert.deepEqual(kept.one.byBand, { "20m": { floor: 120, range: 70 } }, "the levels are 20 m's")
+  // A drag that does not end is not written: a stream of them would write the config on every move.
+  assert.equal((await told("zoom", 900, "change")).config, undefined)
   await told("speed", 0.5)
   assert.equal(byId(panel, scope).waterfallSpeed, 0.5)
-  // An Alt-drag of the waterfall's levels is the form's reference, kept with the pane: written once,
-  // where it ends, as the reference that draws the waterfall's floor where the drag left it.
+  // An Alt-drag of the waterfall's levels is the band's step from the form's reference: written once,
+  // where it ends, drawing the waterfall's floor where the drag left it.
   assert.equal((await told("waterfallFloor", 2.84, "change")).config, undefined)
-  const kept = (await told("waterfallFloor", 2.84)).config
-  assert.deepEqual(kept, { waterfallRef: 2.2 })
-  assert.equal(byId(scene(radio(), { settings: settingsFrom(kept!) }), "spectrum").waterfallFloor, 2.8)
-  assert.equal(byId(panel, key("k4/sub", "spectrum")).span, undefined, "each receiver keeps its own")
-  assert.equal(byId(panel, key("k4/sub", "spectrum")).floor, 6, "one receiver's drag is not the other's")
+  await told("waterfallFloor", 2.84)
+  assert.deepEqual(kept.one.byBand, { "20m": { floor: 120, range: 70, waterfallShift: 2.2 } })
+  assert.equal(kept.one.waterfallRef, undefined, "the form's reference stays the other bands'")
+  assert.equal(byId(panel, scope).waterfallFloor, 2.8)
+  // The form's reference still moves every band, this one by as much.
+  kept.one.waterfallRef = -5
+  panel = await render()
+  assert.equal(byId(panel, scope).waterfallFloor, 7.8)
+  delete kept.one.waterfallRef
+  panel = await render()
+  assert.equal(byId(panel, key("k4/sub", "spectrum")).span, undefined, "the other receiver, in USB on 40 m, keeps its own")
+  assert.equal(byId(panel, key("k4/sub", "spectrum")).floor, 6)
+  assert.equal(byId(panel, key("k4/sub", "spectrum")).waterfallFloor, 5)
   assert.equal(byId(await render("two"), scope).floor, 6, "one pane's drag is not another's")
+
+  // In USB on 20 m: the band's levels, but not CW's zoom; back in CW, its zoom again.
+  radios = [{ ...radios[0], mode: "USB" }, radios[1]]
+  panel = await render()
+  assert.deepEqual(drawn(), [undefined, undefined, 120, 70, 15])
+  radios = [{ ...radios[0], mode: "CW", frequencyHz: 7030000 }, radios[1]]
+  panel = await render()
+  assert.deepEqual(drawn(), [36788, 0.62, 6, undefined, 0.5], "CW's zoom on 40 m, with 40 m's levels")
+  assert.equal(byId(panel, scope).waterfallFloor, 5)
+  radios = [{ ...radios[0], frequencyHz: 14047440 }, radios[1]]
+  panel = await render()
+
   // A double click on the strip: the pane's settings back, not a floor of 0, a range of 0 or no waterfall at all.
   await told("floor", 0)
   await told("range", 0)
@@ -374,15 +402,110 @@ test("the zoom, the split and the levels the operator left are kept per radio an
   // Kept as span, the zoom is the scene's own: a reset that left it would put the zoom straight back.
   await told("zoom", 0)
   assert.equal(byId(panel, scope).span, undefined)
+  // The strip's double click takes the band's waterfall reference back to the form's too.
+  assert.deepEqual([kept.one.byMode, kept.one.byBand], [{ cw: { split: 0.62 } }, {}])
+  assert.equal(byId(panel, scope).waterfallFloor, 5)
+  await told("split", 0)
+  assert.deepEqual(kept.one.byMode, {}, "a split of 0 gives the scene's own back")
   // A tune the app could not make itself arrives as a commit with no gesture: not a zoom.
-  await hook.onEvent!(
-    { ...args("one", config), event: { controlId: scope, action: byId(panel, scope).event!, phase: "commit", sequence: 2, value: 14074000 } },
+  const tune = await hook.onEvent!(
+    { ...args("one", kept.one), event: { controlId: scope, action: byId(panel, scope).event!, phase: "commit", sequence: 2, value: 14074000 } },
     context,
   )
-  panel = await render()
-  assert.equal(byId(panel, scope).span, undefined)
-  assert.equal(byId(panel, scope).split, 0.62)
+  assert.equal(tune.config, undefined)
   assert.equal(scopeWrite.mock.callCount(), 0)
+})
+
+test("a drag just after a change of mode or band is kept for the one the radio is in now", async () => {
+  let main = { ...radio(), mode: "USB" }
+  const hook = createBandScope(
+    fakeHost(
+      () => [main],
+      () => main,
+    ),
+  )
+  const config: PanelRenderArgs["config"] = {}
+  await hook.render(args("one", config), context)
+  // Into CW and onto 40 m, and a zoom and a floor before the next render shows it.
+  main = { ...main, mode: "CW", frequencyHz: 7030000 }
+  for (const [gesture, value] of [
+    ["zoom", 2000],
+    ["floor", 8],
+  ] as const) {
+    const answer = await hook.onEvent!(
+      { ...args("one", config), event: { controlId: "spectrum", action: "scope:k4", phase: "commit", sequence: 1, gesture, value } },
+      context,
+    )
+    Object.assign(config, answer.config)
+  }
+  assert.deepEqual([config.byMode, config.byBand], [{ cw: { span: 2000 } }, { "40m": { floor: 8 } }])
+})
+
+test("a second receiver keeps its own, even in the first's mode and on its band", async () => {
+  const radios = dualRadios()
+  radios[1] = { ...radios[1], mode: "CW", frequencyHz: 14030000 }
+  const hook = createBandScope(
+    fakeHost(
+      () => radios,
+      () => radios[0],
+    ),
+  )
+  const config: PanelRenderArgs["config"] = {}
+  const render = async () => ((await hook.render(args("one", config), context)) as { scene: PanelScene }).scene
+  await render()
+  await hook.onEvent!({ ...args("one", config), event: { controlId: "radios", phase: "commit", sequence: 1, action: "select", text: "both" } }, context)
+  let panel = await render()
+  const answer = await hook.onEvent!(
+    {
+      ...args("one", config),
+      event: { controlId: key("k4", "spectrum"), action: byId(panel, key("k4", "spectrum")).event!, phase: "commit", sequence: 2, gesture: "zoom", value: 1000 },
+    },
+    context,
+  )
+  Object.assign(config, answer.config)
+  panel = await render()
+  assert.deepEqual([byId(panel, key("k4", "spectrum")).span, byId(panel, key("k4/sub", "spectrum")).span], [1000, undefined])
+  assert.deepEqual([viewKeys(radios[0]), viewKeys(radios[1])], [
+    { mode: "cw", band: "20m" },
+    { mode: "sub/cw", band: "sub/20m" },
+  ])
+})
+
+test("off the bands, levels are kept as off them: 432 kHz is not 70 cm", () => {
+  assert.equal(viewKeys({ ...radio(), frequencyHz: 432000 }).band, "other")
+  assert.equal(viewKeys({ ...radio(), frequencyHz: 5800000 }).band, "other")
+  assert.equal(viewKeys({ ...radio(), frequencyHz: 432100000 }).band, "70cm")
+  assert.equal(viewKeys({ ...radio(), frequencyHz: 136000 }).band, "2190m")
+})
+
+test("what a pane keeps is read back within what the scene takes, and junk is ignored", () => {
+  const keys = { mode: "cw", band: "20m" }
+  assert.deepEqual(viewFrom({}, keys), {})
+  assert.deepEqual(viewFrom({ byMode: "lots", byBand: [1, 2] }, keys), {})
+  assert.deepEqual(
+    viewFrom({ byMode: { cw: { span: "1200.4", split: 3, rows: 0, junk: 1 } }, byBand: { "20m": { floor: -900, range: "x", waterfallShift: 99 } } }, keys),
+    { span: 1200, split: 0.9, floor: -200, waterfallShift: 60 },
+  )
+  assert.deepEqual(
+    ["CW", "CW-R", "USB", "LSB", "DATA-USB", "USB-D", "RTTY-R", "FSK", "FSK-R", "DIGU", "DIGL", "PSK-R", "FT8", "AM", "SAM", "DSB", "FM", "WFM", null, "C4FM", "DV"].map(
+      modeGroup,
+    ),
+    ["cw", "cw", "ssb", "ssb", "data", "data", "data", "data", "data", "data", "data", "data", "data", "am", "am", "am", "fm", "fm", "other", "other", "other"],
+  )
+})
+
+test("in CW, AM and FM the dial's line is on the spectrum alone, leaving the waterfall's trail clear; in CW a thin one", () => {
+  const line = (mode: string) => {
+    const center = byId(scene({ ...radio(), mode }), "spectrum").center
+    return [center?.spectrum?.width, center?.waterfall?.width]
+  }
+  assert.deepEqual(["CW", "AM", "FM", "USB", "DATA-USB"].map(line), [
+    [2, undefined],
+    [4, undefined],
+    [4, undefined],
+    [4, 4],
+    [4, 4],
+  ])
 })
 
 test("the form's speed reaches each receiver once per change, so the radio's own knob is not fought", async (t) => {
