@@ -1,0 +1,37 @@
+{
+  "key": "ki2d-cw-decoder",
+  "name": "KI2D’s CW Decoder",
+  "version": "0.1.0",
+  "description": "A contest copy of every CW station in your passband, with the calls and the exchange picked out to click into the log",
+  "category": "dashboard",
+  "icon": "waveform",
+  "keywords": [
+    "cw",
+    "decoder",
+    "contest",
+    "copy",
+    "exchange"
+  ],
+  "hooks": [
+    "panel"
+  ],
+  "requiresRadioRead": true,
+  "requiresDraftWrite": true,
+  "translations": {
+    "es": {
+      "name": "Decodificador CW de KI2D",
+      "description": "La copia, para concursos, de cada estación CW de tu banda pasante, con los indicativos y el intercambio destacados para llevarlos al log con un clic"
+    }
+  },
+  "api": 35,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  }
+}
