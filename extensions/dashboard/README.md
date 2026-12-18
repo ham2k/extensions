@@ -17,6 +17,13 @@ chart, a band map, a contest map and a live scoreboard drawn as the app's native
 - `ki2d-solar-panel`: solar conditions, propagation, MUF and foF2 from the
   nearest ionosonde (KC2G), and history charts, each row and the theme chosen
   per placement.
+- `ki2d-weather-and-solar`: the two above in one pane. The four solar
+  indices and the weather now share its top row; below them the MUF and
+  foF2, the weather's details, the hourly forecast, the band conditions and
+  the three histories, each switched on or off and put in order per
+  placement in a Sections list, as many as fit. One location setting, blank
+  for the operation's, serves both the forecast and the nearest ionosonde.
+  Its data code is a copy of the two panels', not shared with them.
 - `ki2d-radio-panel`: a radio front panel, with radio selection, tuning,
   connection controls and received-signal metering, drawn in its pane's
   theme. Needs extension API 34.
@@ -54,7 +61,7 @@ chart, a band map, a contest map and a live scoreboard drawn as the app's native
   score there every 2, 3 or 5 minutes. Posting needs the app to share its
   scores (`ctx.getScores`, planned for extension API 28).
 
-The weather, solar, rate and scoreboard panels each offer a theme per placement —
+The weather, solar, weather and solar, rate and scoreboard panels each offer a theme per placement —
 Automatic, Light, Dark or Teal — from `packages/lib-panel-themes`.
 
 All of them are published to the extension catalog at
@@ -78,8 +85,8 @@ npm run test --workspace @ham2k/ext-ki2d-radio-panel
 npm run pack --workspace @ham2k/ext-ki2d-radio-panel
 ```
 
-The same three scripts exist for `@ham2k/ext-ki2d-weather-panel` and
-`@ham2k/ext-ki2d-solar-panel`.
+The same three scripts exist for `@ham2k/ext-ki2d-weather-panel`,
+`@ham2k/ext-ki2d-solar-panel` and `@ham2k/ext-ki2d-weather-and-solar`.
 
 To see a panel while working on it, preview it in a browser:
 

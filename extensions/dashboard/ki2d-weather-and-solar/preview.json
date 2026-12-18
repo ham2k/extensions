@@ -1,0 +1,156 @@
+{
+  "defaults": {
+    "operation": {
+      "grid": "FN30"
+    },
+    "qso": {
+      "freq": 14074,
+      "band": "20m"
+    }
+  },
+  "cases": [
+    {
+      "label": "short, top row only",
+      "width": 360,
+      "height": 64
+    },
+    {
+      "label": "short, top row only",
+      "width": 520,
+      "height": 72
+    },
+    {
+      "label": "short, top row only",
+      "width": 720,
+      "height": 60
+    },
+    {
+      "label": "short, top row only",
+      "width": 240,
+      "height": 96
+    },
+    {
+      "label": "short, top row only",
+      "width": 360,
+      "height": 64,
+      "app": "dark",
+      "config": {
+        "theme": "teal"
+      }
+    },
+    {
+      "label": "no location",
+      "operation": {}
+    },
+    {
+      "label": "bad location",
+      "config": {
+        "location": "nowhere"
+      }
+    },
+    {
+      "label": "typed location",
+      "operation": {},
+      "config": {
+        "location": "IO91"
+      }
+    },
+    {
+      "label": "40 m: foF2 above",
+      "qso": {
+        "freq": 7074,
+        "band": "40m"
+      }
+    },
+    {
+      "label": "forecast first",
+      "config": {
+        "sections": [
+          {
+            "section": "forecast"
+          },
+          {
+            "section": "details"
+          },
+          {
+            "section": "muf"
+          },
+          {
+            "section": "bands",
+            "on": false
+          },
+          {
+            "section": "sfi"
+          },
+          {
+            "section": "kp",
+            "on": false
+          },
+          {
+            "section": "wind",
+            "on": false
+          }
+        ]
+      }
+    },
+    {
+      "label": "histories only",
+      "config": {
+        "sections": [
+          {
+            "section": "sfi"
+          },
+          {
+            "section": "kp"
+          },
+          {
+            "section": "wind"
+          }
+        ]
+      }
+    },
+    {
+      "label": "top row only",
+      "config": {
+        "sections": []
+      }
+    },
+    {
+      "label": "narrow",
+      "width": 240,
+      "height": 420
+    },
+    {
+      "label": "wide and short",
+      "width": 720,
+      "height": 200
+    },
+    {
+      "config": {
+        "theme": "teal"
+      }
+    },
+    {
+      "config": {
+        "theme": "dark"
+      }
+    },
+    {
+      "config": {
+        "theme": "light"
+      },
+      "app": "dark"
+    },
+    {
+      "config": {
+        "days": "1"
+      }
+    },
+    {
+      "locale": "es",
+      "config": {
+        "theme": "teal"
+      }
+    }
+  ]
+}

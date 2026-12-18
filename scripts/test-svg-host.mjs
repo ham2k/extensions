@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 const input = process.argv[2]
 if (!input) throw new Error('Usage: node scripts/test-svg-host.mjs /path/to/halo')
 const halo = await realpath(input), root = resolve(import.meta.dirname, '..')
-for (const key of ['ki2d-weather-panel', 'ki2d-solar-panel', 'ki2d-radio-panel']) await access(join(root, 'extensions/dashboard', key, 'build/index.js'))
+for (const key of ['ki2d-weather-panel', 'ki2d-solar-panel', 'ki2d-weather-and-solar', 'ki2d-radio-panel']) await access(join(root, 'extensions/dashboard', key, 'build/index.js'))
 await access(join(halo, 'scripts/test.sh'))
 const group = `external_svg_panels_${process.pid}`, dir = join(halo, 'app/test', group)
 await mkdir(dir) // Never overwrite somebody else's files.

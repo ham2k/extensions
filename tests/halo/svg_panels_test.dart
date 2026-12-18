@@ -130,6 +130,115 @@ void main() {
     await tester.runAsync(host.dispose);
   });
 
+  testWidgets('real weather and solar extension draws both sides of its top row and inspects locally', (tester) async {
+    final now = nowMillis();
+    final hosts = <String>[];
+    final host = (await tester.runAsync(
+      () => ExtensionHost.start(
+        kernelSource: File('assets/extensions/kernel.js').readAsStringSync(),
+        extensions: [
+          ExtensionBundle(key: 'ki2d-weather-and-solar', source: File('${Platform.environment['SVG_PANEL_BUNDLES']}/ki2d-weather-and-solar/build/index.js').readAsStringSync()),
+        ],
+        fetchAllowlists: const {
+          'ki2d-weather-and-solar': ['api.open-meteo.com', 'www.hamqsl.com', 'services.swpc.noaa.gov', 'prop.kc2g.com'],
+        },
+        httpClient: MockClient((request) async {
+          hosts.add(request.url.host);
+          String local(int hours) => DateTime.fromMillisecondsSinceEpoch(now + hours * 3600000, isUtc: true).toIso8601String().substring(0, 16);
+          String utc(int hours) => DateTime.fromMillisecondsSinceEpoch(now + hours * 3600000, isUtc: true).toIso8601String();
+          switch (request.url.host) {
+            case 'api.open-meteo.com':
+              return http.Response(
+                jsonEncode({
+                  'utc_offset_seconds': 0,
+                  'current': {'temperature_2m': 23, 'weather_code': 2},
+                  'hourly': {
+                    'time': [for (var i = 0; i < 8; i++) local(i)],
+                    'temperature_2m': [23, 24, 25, 24, 22, 21, 20, 19],
+                    'precipitation_probability': [0, 10, 20, 40, 60, 50, 20, 0],
+                  },
+                  'daily': {'sunrise': [local(10)], 'sunset': [local(5)]},
+                }),
+                200,
+              );
+            case 'www.hamqsl.com':
+              return http.Response('<solarflux>132</solarflux><sunspots>83</sunspots><kindex>2</kindex><band name="20m" time="day">Good</band>', 200);
+            case 'prop.kc2g.com':
+              return http.Response(
+                jsonEncode([
+                  {'time': utc(0), 'mufd': 28.4, 'fof2': 8.6, 'cs': 70, 'station': {'name': 'Millstone Hill, MA, USA', 'code': 'MHJ45', 'latitude': '42.6', 'longitude': '288.5'}},
+                ]),
+                200,
+              );
+          }
+          final field = request.url.path.contains('f107')
+              ? 'flux'
+              : request.url.path.contains('k-index')
+              ? 'Kp'
+              : 'speed';
+          return http.Response(
+            jsonEncode(
+              field == 'flux'
+                  ? [for (var i = 0; i < 3; i++) {'time_tag': utc(-6 + i * 3), 'flux': 130 + i}]
+                  : [
+                      ['time_tag', field],
+                      for (var i = 0; i < 3; i++) [utc(-6 + i * 3), field == 'Kp' ? i + 1 : 400 + i * 10],
+                    ],
+            ),
+            200,
+          );
+        }),
+        onHostCall: (method, args) async =>
+            method == 'getSettings' ? {'locale': 'en', 'distanceUnits': 'kilometers'} : null,
+      ),
+    ))!;
+    final service = _PanelHostService(host);
+    final panels = PanelService(service);
+    await tester.runAsync(panels.refreshExtensionPanels);
+    await tester.pumpWidget(
+      TranslationProvider(
+        child: MaterialApp(
+          theme: ThemeData(fontFamily: 'Roboto'),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 440,
+                height: 650,
+                child: ExtensionPanel(
+                  panel: panels['ext:ki2d-weather-and-solar:conditions#1']!,
+                  panels: panels,
+                  renderContext: PanelRenderContext(
+                    operation: Operation(uuid: 'weather', data: const {'grid': 'FN42'}),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byType(SvgSceneView),
+      findsOneWidget,
+      reason:
+          'renders=${service.renders}, fetches=${hosts.length}, content=${tester.widget<PanelContentView>(find.byType(PanelContentView)).content?.content}',
+    );
+    expect(find.text('SFI 132'), findsOneWidget);
+    expect(find.text('23°C'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('23°C')).style?.fontFamily, 'Roboto');
+    final fetched = hosts.length;
+    await tester.tap(find.bySemanticsLabel('Forecast hour'));
+    await tester.pump();
+    expect(hosts.length, fetched);
+    expect(service.events, 0);
+    await tester.pumpWidget(const SizedBox());
+    panels.dispose();
+    await tester.runAsync(host.dispose);
+  });
+
   testWidgets('real radio bundle displays tuning immediately and routes continuous knob changes', (tester) async {
     var commands = 0;
     num? requestedHz;

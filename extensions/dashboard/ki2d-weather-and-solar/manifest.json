@@ -1,0 +1,34 @@
+{
+  "key": "ki2d-weather-and-solar",
+  "name": "KI2D’s Weather & Solar",
+  "version": "0.1.0",
+  "description": "Solar and local weather reports in one panel, with forecast, propagation and history",
+  "category": "dashboard",
+  "icon": "weather-partly-cloudy",
+  "domains": [
+    "api.open-meteo.com",
+    "www.hamqsl.com",
+    "services.swpc.noaa.gov",
+    "prop.kc2g.com"
+  ],
+  "hooks": [
+    "panel"
+  ],
+  "translations": {
+    "es": {
+      "name": "Tiempo y sol de KI2D",
+      "description": "Informes solares y del tiempo local en un solo panel, con pronóstico, propagación e historial"
+    }
+  },
+  "api": 1,
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  }
+}
