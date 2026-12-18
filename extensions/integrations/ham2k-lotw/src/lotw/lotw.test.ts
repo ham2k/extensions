@@ -42,7 +42,7 @@ function makePort() {
 
 test('serializes the Ferry canonical bytes and a signature that verifies independently', async () => {
   const port = makePort()
-  const bytes = await buildSignedTq8(port, vector.station, [vector.contact], nowMillis)
+  const bytes = await buildSignedTq8(port, [{ station: vector.station, contacts: [vector.contact] }], nowMillis)
   const text = gunzipSync(bytes).toString('ascii')
   assert.ok(
     text.includes(
@@ -73,15 +73,17 @@ test('preserves eight-character grids and rejects unsupported batch members befo
     assert.equal(canonical, vector.canonical.replace('FN31PR', 'FN31PR12'))
     return vector.signatureBase64
   })
-  const bytes = await buildSignedTq8(port, station, [vector.contact], nowMillis)
+  const bytes = await buildSignedTq8(port, [{ station, contacts: [vector.contact] }], nowMillis)
   assert.ok(gunzipSync(bytes).toString('ascii').includes('<GRIDSQUARE:8>FN31PR12\n'))
 
   const invalidPort = makePort()
   await assert.rejects(
     buildSignedTq8(
       invalidPort,
-      station,
-      [vector.contact, { ...vector.contact, id: 'invalid-mode', mode: 'FST4W' }],
+      [
+        { station, contacts: [vector.contact] },
+        { station: vector.station, contacts: [{ ...vector.contact, id: 'invalid-mode', mode: 'FST4W' }] },
+      ],
       nowMillis,
     ),
     { message: 'LoTW does not take the mode FST4W.' },
@@ -92,15 +94,15 @@ test('preserves eight-character grids and rejects unsupported batch members befo
 test('refuses a mismatched or expired certificate and a QSO outside its date window', async () => {
   const port = makePort()
   const contacts = [vector.contact]
-  await assert.rejects(buildSignedTq8(port, { ...vector.station, dxcc: 1 }, contacts, nowMillis), {
+  await assert.rejects(buildSignedTq8(port, [{ station: { ...vector.station, dxcc: 1 }, contacts }], nowMillis), {
     message: /must match the certificate/,
   })
   await assert.rejects(
-    buildSignedTq8(port, vector.station, contacts, port.certificate.validToMillis + 1),
+    buildSignedTq8(port, [{ station: vector.station, contacts }], port.certificate.validToMillis + 1),
     { message: /outside its validity period/ },
   )
   port.certificate.qsoFrom = '2026-10-23'
-  await assert.rejects(buildSignedTq8(port, vector.station, contacts, nowMillis), {
+  await assert.rejects(buildSignedTq8(port, [{ station: vector.station, contacts }], nowMillis), {
     message: /outside the dates the certificate for W1AW covers \(from 2026-10-23\)/,
   })
   assert.equal(port.signSha1.mock.callCount(), 0)
@@ -117,13 +119,13 @@ test('sends unchanged gzip bytes as one multipart upfile and accepts a queue ack
     const part = body.indexOf('\r\n\r\n')
     assert.equal(
       body.subarray(0, part).toString('ascii'),
-      `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="ham2k-log.tq8"\r\nContent-Type: application/octet-stream`,
+      `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="sample.tq8"\r\nContent-Type: application/octet-stream`,
     )
     assert.deepEqual(body.subarray(part + 4, part + 4 + tq8.length), tq8)
     assert.equal(body.subarray(part + 4 + tq8.length).toString('ascii'), `\r\n--${boundary}--\r\n`)
     return { status: 200, body: '<!-- .UPL. accepted -->' }
   })
-  assert.deepEqual(await uploadLotwTq8(tq8, transport), { state: 'queued' })
+  assert.deepEqual(await uploadLotwTq8(tq8, 'sample.tq8', transport, () => 45_000), { state: 'queued' })
   assert.equal(transport.mock.callCount(), 1)
 })
 
@@ -155,7 +157,8 @@ test('redacts arbitrary transport errors and does not retry them', async () => {
       throw new Error('private transport error data')
     },
   )
-  assert.deepEqual(await uploadLotwTq8(gzipSync('sample synthetic QSO'), transport), {
+  const tq8 = gzipSync('sample synthetic QSO')
+  assert.deepEqual(await uploadLotwTq8(tq8, 'sample.tq8', transport, () => 45_000), {
     state: 'unknown',
     detail: 'Upload request failed',
   })
@@ -190,5 +193,6 @@ test('a transport refusal from before sending is not reported as a possible deli
   const transport = mock.fn(async (_request: LotwUploadRequest) => {
     throw notSent
   })
-  await assert.rejects(uploadLotwTq8(gzipSync('sample synthetic QSO'), transport), notSent)
+  const tq8 = gzipSync('sample synthetic QSO')
+  await assert.rejects(uploadLotwTq8(tq8, 'sample.tq8', transport, () => 45_000), notSent)
 })
