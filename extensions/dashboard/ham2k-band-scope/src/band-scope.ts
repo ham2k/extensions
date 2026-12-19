@@ -688,7 +688,7 @@ async function marksFor(
     lanes: Math.max(1, Math.floor((room - 4) / laneHeight)),
     part,
     clear,
-    layers: 512 - plan.length,
+    layers: 1024 - plan.length,
     ...(part === "spectrum" ? { from: `noise${settings.spotLevel < 0 ? "-" : "+"}${Math.abs(settings.spotLevel)}db` } : {}),
     maxAgeMinutes: settings.age,
     ...(fontFamily ? { fontFamily } : {}),

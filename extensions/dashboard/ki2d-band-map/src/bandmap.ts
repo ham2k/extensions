@@ -180,8 +180,11 @@ export function noteSpots(annotations: HeldBandAnnotation[], [lo, hi]: [number, 
 /** What names a spot among the rest: its call, or what tells it apart where the call does not. */
 export const spotKey = (s: MapSpot) => s.key ?? s.call
 
-/** Who keeps a place when there is not room for all: something new first, then the unworked, then the newest. */
-const rank = (s: MapSpot) => (s.fresh ? 0 : s.worked ? 2 : 1) * 1e6 + s.ageMinutes
+/**
+ * Who keeps a place when there is not room for all: something new first, then the newest. A
+ * worked station keeps its place as any other does, struck through.
+ */
+const rank = (s: MapSpot) => (s.fresh ? 0 : 1) * 1e6 + s.ageMinutes
 const byRank = (a: MapSpot, b: MapSpot) => rank(a) - rank(b)
 
 /** `#rrggbb` (or `#aarrggbb`, its alpha replaced) at an opacity, as a band scope's `#AARRGGBB`. */
@@ -297,8 +300,8 @@ const niceStep = (hz: number) => {
 }
 /** The markers' strip along the part's far edge, which the labels stop short of. */
 const markStrip = 20
-/** The most spots shown: two layers each, of the 512 a band scope takes, the plan's taken first; under its 256 annotations. */
-const mostSpots = 150
+/** The most spots shown: two layers each, of the 1024 a band scope takes, the plan's taken first; under its 256 annotations. */
+const mostSpots = 240
 
 /** [key] set again as the newest, and the oldest let go past [most]: what a session keeps, not a leak. */
 function keepNewest<K, V>(kept: Map<K, V>, key: K, value: V, most: number) {
@@ -472,6 +475,7 @@ export function bandMapScene(e: PanelEnvironment, view: MapView, t: typeof en): 
       size: callSize, weight: 700, padding: { x: padding, y: paddingY }, radius: 0,
       ...(e.typography.mono.fontFamily ? { fontFamily: e.typography.mono.fontFamily } : {}),
       color: alpha(color, opacity), background: alpha(c.surface, 0.6),
+      ...(s.worked ? { strikethrough: true } : {}),
       ...(s.icon ? { icon: { name: s.icon, color: alpha(s.iconColor ?? color, opacity) } } : {}),
       // With no radio to tune, a note is only something to read; one heading stations still lists them to pick.
       ...(s.note && !view.radio && members.every(m => m.note) ? {} : { event: 'spot' }),

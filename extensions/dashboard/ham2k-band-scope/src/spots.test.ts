@@ -250,17 +250,20 @@ test("a spot's box is the scope's own background, see-through, underlined in its
   assert.deepEqual([box.borderEdges, box.borderWidth, (box.borderColor as string).slice(3)], ["near", 1, (box.color as string).slice(3)])
 })
 
-test("when the lanes run out, something new keeps its place over the worked and the old", () => {
+// A worked station dropped first leaves a gap on the band where the operator tunes to it again to
+// see who it was; kept, struck through, it says so at a glance.
+test("when the lanes run out, something new keeps its place, then the newest, a worked one among them struck through", () => {
   const spots: ScopeSpot[] = [
     { call: "W1OLD", khz: 14030, refs: [], ageMinutes: 2, worked: true, isSelf: false, fresh: false },
     { call: "K9NEW", khz: 14030.1, refs: [], ageMinutes: 25, worked: false, isSelf: false, fresh: true },
     { call: "N0MID", khz: 14030.2, refs: [], ageMinutes: 5, worked: false, isSelf: false, fresh: false },
   ]
   const marks = spotMarks(spots, { hzPerPx: 100, lanes: 2, part: "spectrum", clear: 0, maxAgeMinutes: 30, event: "spot:k4", palette })
+  const shown = marks.annotations.filter((a) => !a.collapsed)
+  assert.deepEqual(shown.map((a) => a.id), ["spot:K9NEW", "spot:W1OLD"], "a new one first, then the newest, worked or not")
   assert.deepEqual(
-    marks.annotations.filter((a) => !a.collapsed).map((a) => a.id),
-    ["spot:K9NEW", "spot:N0MID"],
-    "a new one first, then the unworked: the worked one is what the operator can do without",
+    shown.map((a) => (a as { strikethrough?: boolean }).strikethrough ?? false),
+    [false, true],
   )
 })
 

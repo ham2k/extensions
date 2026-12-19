@@ -546,6 +546,8 @@ test('the map draws in its pane’s theme, whatever style a placement was saved 
     assert.equal(r.scope.backgroundColor, '#123456')
     assert.equal(r.scope.waterfallColors[0], '#123456')
     assert.deepEqual(['K1NEW', 'K1OLD', 'K1ME', 'K1A'].map(call => r.annotation(`spot:${call}`).color), ['#ff1aa01a', '#99123456', '#ff7d5260', '#ff123456'])
+    // The worked one struck through as well as faint: gray alone reads as old, not done.
+    assert.deepEqual(['K1NEW', 'K1OLD', 'K1ME', 'K1A'].map(call => (r.annotation(`spot:${call}`) as { strikethrough?: boolean }).strikethrough ?? false), [false, true, false, false])
   }
 })
 

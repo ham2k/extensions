@@ -108,8 +108,12 @@ export function noteSpots(annotations: HeldBandAnnotation[]): ScopeSpot[] {
     })
 }
 
-/** Who keeps a place when the lanes are full: something new first, then the unworked, then the newest. */
-const rank = (s: ScopeSpot) => (s.fresh ? 0 : s.worked ? 2 : 1) * 1e6 + s.ageMinutes
+/**
+ * Who keeps a place when the lanes are full: something new first, then the newest. A worked
+ * station keeps its place as any other does, struck through: the operator who tunes past it
+ * sees who it is without working it again.
+ */
+const rank = (s: ScopeSpot) => (s.fresh ? 0 : 1) * 1e6 + s.ageMinutes
 
 /**
  * The scorers' notices the Spots panel accents, and the scope after it. A new DXCC, state or
@@ -149,7 +153,7 @@ export interface SpotLayout {
    */
   from?: string
   maxAgeMinutes: number
-  /** The layers left for the spots, of the 512 a band scope takes. */
+  /** The layers left for the spots, of the 1024 a band scope takes. */
   layers?: number
   fontFamily?: string
   /** What a click sends, with the annotation's id naming the station. */
@@ -200,7 +204,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
   const down = layout.part === "waterfall"
   // On the part's edge, past the axis lying over it, moved [dy] down the screen.
   const edge = (dy = 0) => (down ? `waterfall${px(layout.clear + dy)}` : `spectrum:bottom${px(dy - layout.clear)}`)
-  const budget = layout.layers ?? 512
+  const budget = layout.layers ?? 1024
   const inks = layout.palette.spots
   for (const s of [...spots].sort((a, b) => rank(a) - rank(b))) {
     const hz = Math.round(s.khz * 1000),
@@ -234,6 +238,7 @@ export function spotMarks(spots: ScopeSpot[], layout: SpotLayout): { annotations
       borderEdges: "near",
       ...(s.icon ? { icon: { name: s.icon, color: alpha(s.iconColor ?? ink(s, inks), opacity) } } : {}),
       ...(lane < 0 ? { collapsed: true } : {}),
+      ...(s.worked ? { strikethrough: true } : {}),
       event: layout.event,
     })
     // Where the signal would be heard, a bar along the edge, under the leader and its dot.
