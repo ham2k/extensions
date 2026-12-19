@@ -175,6 +175,11 @@ export const NineADXScorer: ContestScorer<NineADXScoresheet> = {
     const countries = count('C')
     const mults = keys.length
     const total = scoresheet.points * mults
+    // The short summary carries the multipliers beside the score: `×45: 1,234`.
+    const summary = `×${fmtInteger(mults)}: ${fmtInteger(total)}`
+    // A day is summarized with the sheet as it stands at the day's end, so
+    // the QSO list's day header shows the score so far.
+    if (scope === 'day') return { [TYPE]: { key: TYPE, for: 'day', icon: 'earth', total, summary } }
     const part = (n: number, one: string, many: string) => (n === 1 ? t(one) : n > 1 ? t(many, { formatted: fmtInteger(n) }) : '')
     const tallies = contestSummary(
       {
@@ -214,8 +219,7 @@ export const NineADXScorer: ContestScorer<NineADXScoresheet> = {
       },
       ctx,
     )
-    // The short summary carries the multipliers beside the score: `×45: 1,234`.
-    if (tallies[TYPE]) tallies[TYPE].summary = `×${fmtInteger(mults)}: ${fmtInteger(total)}`
+    if (tallies[TYPE]) tallies[TYPE].summary = summary
     return tallies
   },
 }

@@ -79,6 +79,21 @@ test("a DX station: counties, zones and countries multiply, per band and per mod
   assert.equal(summary.summary, '×10: 320')
 })
 
+// The QSO list's day header shows only the tallies a day section carries,
+// and the contest's is the one the operator logs for.
+test("a day's summary is the score so far, for the QSO list's day header", () => {
+  const { sheet } = run('K1ABC', [
+    qso('9A1AA', { county: 'ZG' }),
+    qso('S51A', { zone: '15' }),
+  ])
+  const day = NineADXScorer.summarizeScore({ scoresheet: sheet, operation: { uuid: 'op', stationCall: 'K1ABC' }, ref: { type: '9a-dx' }, scope: 'day' }, ctx)['9a-dx']
+  const whole = NineADXScorer.summarizeScore({ scoresheet: sheet, operation: { uuid: 'op', stationCall: 'K1ABC' }, ref: { type: '9a-dx' }, scope: 'operation' }, ctx)['9a-dx']
+  assert.equal(day.for, 'day')
+  assert.ok(day.icon)
+  assert.equal(day.summary, whole.summary)
+  assert.equal(day.total, whole.total)
+})
+
 test("a 9A station counts its county and 9A, and no zone; WAE countries count apart", () => {
   const { scores, summary } = run('9A1AA', [
     qso('9A2BB', { theirCounty: 'st' }),
