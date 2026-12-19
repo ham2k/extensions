@@ -331,11 +331,14 @@ const RefHandler = {
     return withRules(decorated, contestRules(r.entry))
   },
 
-  /// "9A1AA for 9A DX" with "ZG" beneath it: what we send is the one thing an
-  /// operator re-reads constantly during a contest.
-  async suggestOperationTitle({ ref, operation }: { ref: Ref; operation: Record<string, JSONValue> }, _ctx: HookContext) {
-    const sent = ourExchange(operation ?? {}, ref as Record<string, JSONValue>)
-    return { for: contestTitle(), subtitle: sent || undefined }
+  /// "9A1AA for 9A DX" with "ZG" or "Zone 8" beneath it: what we send is the
+  /// one thing an operator re-reads constantly during a contest. A bare zone
+  /// number says nothing on its own; a county's two letters do.
+  async suggestOperationTitle({ ref, operation }: { ref: Ref; operation: Record<string, JSONValue> }, ctx: HookContext) {
+    const r = ref as Record<string, JSONValue>
+    const sent = ourExchange(operation ?? {}, r)
+    if (!sent) return { for: contestTitle(), subtitle: undefined }
+    return { for: contestTitle(), subtitle: weAre9A(operation ?? {}, r) ? sent : `${tFor(ctx)('zoneLabelShort')} ${sent}` }
   },
 
   /// The contest's published rules.

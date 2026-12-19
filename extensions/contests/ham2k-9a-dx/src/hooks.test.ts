@@ -96,7 +96,8 @@ test("the operation's title carries what we send", async () => {
   const title = (ref: Record<string, unknown>, stationCall: string) =>
     contest.runHook("ref:9a-dx", "suggestOperationTitle", { ref: { type: '9a-dx', ...ref }, operation: fixtureOperation({ stationCall }) })
   assert.deepEqual(await title({ county: 'zg' }, '9A1AA'), { for: '9A DX', subtitle: 'ZG' })
-  assert.deepEqual(await title({ stationType: 'dx', zone: '08' }, 'K1ABC'), { for: '9A DX', subtitle: '8' })
+  // A bare "8" under the title reads as anything; the county's letters need no label.
+  assert.deepEqual(await title({ stationType: 'dx', zone: '08' }, 'K1ABC'), { for: '9A DX', subtitle: 'Zone 8' })
   // Nothing set up sends nothing, rather than a zone the keyer would not send.
   assert.deepEqual(await title({}, 'K1ABC'), { for: '9A DX', subtitle: undefined })
 })
