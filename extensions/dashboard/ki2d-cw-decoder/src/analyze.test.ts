@@ -129,6 +129,30 @@ test("a number gains confidence when it repeats, or runs on in sequence", () => 
     [2, 3],
     "a zone sent every time is the same every time",
   )
+  assert.deepEqual(
+    zones.map((word) => word.repeated ?? false),
+    [false, true],
+  )
+})
+
+// What the pane raises to sure: a call heard again, an exchange value sent
+// again or running on, never one in order once, and never cut back by the
+// modem's doubt as the level is.
+test("a call heard again, or a number sent again or in sequence, is marked repeated, whatever the modem made of it", () => {
+  const calls = analyze("K1ABC K1ABC W9XYZ", { confidenceAt: () => 0.2 })
+  assert.deepEqual(
+    calls.map((word) => word.repeated),
+    [true, true, false],
+  )
+  const serials = analyze("K1A 5NN 101 TU K2B 5NN 102 TU K3C 5NN 900", { fieldsFor: always(fieldsOf(serialAndName())) }).filter((word) => word.kind === "exchange")
+  assert.deepEqual(
+    serials.map((word) => [word.text, word.repeated ?? false]),
+    [
+      ["101", false],
+      ["102", true],
+      ["900", false],
+    ],
+  )
 })
 
 test("a word only a free-text field takes is read with low confidence", () => {

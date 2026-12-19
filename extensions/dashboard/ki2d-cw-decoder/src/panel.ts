@@ -21,13 +21,12 @@ import type {
   PanelHook,
   PanelScene,
   PanelSceneEvent,
-  PanelSceneLayoutNode,
   PanelSceneTextRun,
 } from "@ham2k/extension-sdk"
 
-import { analyze, callsBeforeReports, countCalls, type FieldSpec, fieldsOf, type Level, type Word } from "./analyze.ts"
+import { analyze, callsBeforeReports, countCalls, type FieldSpec, fieldsOf, type Word } from "./analyze.ts"
 import { tFor } from "./i18n.ts"
-import { DecoderSession, DEFAULT_PITCH, type Lane, type Listen, PITCH_RANGE, type Radio } from "./session.ts"
+import { DecoderSession, DEFAULT_MIN_SNR, DEFAULT_PITCH, DEFAULT_WPM, type Lane, type Listen, MIN_SNRS, PITCH_RANGE, type Radio, WPM_RANGE } from "./session.ts"
 
 export const PANEL_KEY = "ki2d-cw-decoder"
 
@@ -71,14 +70,7 @@ export function createDecoder(host: DecoderHost, now: () => number = () => Date.
   function open(instanceId: string, config: Record<string, JSONValue>): Held {
     const held = sessions.get(instanceId)
     if (held != null) return held
-    const session = new DecoderSession(
-      { open: (kind, options) => host.modems.open(kind, options), report, now },
-      {
-        radio: config.radio === "B" ? "B" : "A",
-        listen: config.listen === "pitch" ? "pitch" : "all",
-        pitch: typeof config.pitch === "number" ? config.pitch : DEFAULT_PITCH,
-      },
-    )
+    const session = new DecoderSession({ open: (kind, options) => host.modems.open(kind, options), report, now }, setupOf(config))
     const created = { session, words: new Map<string, Word>() }
     sessions.set(instanceId, created)
     session.open()
@@ -165,7 +157,47 @@ export function createDecoder(host: DecoderHost, now: () => number = () => Date.
 
     async getPanels(_args, ctx) {
       const t = tFor(ctx)
-      return [{ key: PANEL_KEY, title: t("title"), description: t("description"), icon: "waveform", on: ["tick:1", "qsoLogged"] }]
+      return [
+        {
+          key: PANEL_KEY,
+          title: t("title"),
+          description: t("description"),
+          icon: "waveform",
+          on: ["tick:1", "qsoLogged"],
+          initialConfig: { radio: "A", listen: "all", pitch: DEFAULT_PITCH, wpm: DEFAULT_WPM, sensitivity: String(DEFAULT_MIN_SNR) },
+          form: [
+            {
+              type: "field",
+              fieldType: "select",
+              key: "radio",
+              label: t("radio"),
+              options: [
+                { label: t("radioA"), value: "A" },
+                { label: t("radioB"), value: "B" },
+              ],
+            },
+            {
+              type: "field",
+              fieldType: "select",
+              key: "listen",
+              label: t("listen"),
+              options: [
+                { label: t("listenAll"), value: "all" },
+                { label: t("listenPitch"), value: "pitch" },
+              ],
+            },
+            { type: "field", fieldType: "number", key: "pitch", label: t("pitch"), description: t("pitchDescription"), placeholder: String(DEFAULT_PITCH) },
+            { type: "field", fieldType: "number", key: "wpm", label: t("wpm"), description: t("wpmDescription"), placeholder: String(DEFAULT_WPM) },
+            {
+              type: "field",
+              fieldType: "select",
+              key: "sensitivity",
+              label: t("sensitivity"),
+              options: MIN_SNRS.map((db) => ({ label: t("sensitivityDb", { db }), value: String(db) })),
+            },
+          ],
+        },
+      ]
     },
 
     async onPlacement(args) {
@@ -178,6 +210,8 @@ export function createDecoder(host: DecoderHost, now: () => number = () => Date.
       const held = args.instanceId != null ? open(args.instanceId, args.config ?? {}) : undefined
       if (held == null || args.environment == null) return { kind: "markdown", content: `_${t("starting")}_` }
       const { session } = held
+      // A change in the settings form reaches the pane as its config.
+      await session.configure(setupOf(args.config ?? {}))
       const lanes = session.shown()
       const operationUuid = typeof args.operation?.uuid === "string" ? args.operation.uuid : undefined
       const fields = await exchangeFields(
@@ -203,6 +237,7 @@ export function createDecoder(host: DecoderHost, now: () => number = () => Date.
       const draft = await draftOf(host, session.radio, operationUuid).catch((error: unknown) => (report(error), null))
       const calls = read.flatMap(({ words }) => words.flatMap((word) => (word.kind === "call" && word.call != null ? [word.call] : [])))
       const dupes = await dupesOf(calls, ctx, operationUuid, draft?.qso ?? args.qso, args.qsoCount)
+      await session.hint(hintsOf(heard, draft?.qso ?? args.qso, args.operation)).catch(report)
       return { kind: "scene", scene: sceneOf(session, read, dupes, args.environment, t) }
     },
 
@@ -217,6 +252,34 @@ export function createDecoder(host: DecoderHost, now: () => number = () => Date.
   }
 }
 
+/// The words the modem should expect: every call read twice, the call of
+/// the contact being logged, and the station's own, which every caller
+/// sends.
+export function hintsOf(heard: ReadonlyMap<string, number>, qso: Record<string, JSONValue> | null | undefined, operation: unknown): string[] {
+  const words = [...heard].filter(([, count]) => count >= 2).map(([call]) => call)
+  const their = qso?.their
+  if (their != null && typeof their === "object" && !Array.isArray(their) && typeof their.call === "string") words.push(their.call)
+  const own = (operation as { stationCall?: unknown } | null | undefined)?.stationCall
+  if (typeof own === "string") words.push(own)
+  return words
+}
+
+/// How a placement's config says to read: Radio A, every station, the
+/// default pitch, a contest's speed and stations 10 dB over the noise unless
+/// it says otherwise, a pitch or speed past its range taken at the nearest
+/// end of it.
+export function setupOf(config: Record<string, JSONValue>): { radio: Radio; listen: Listen; pitch: number; wpm: number; minSnr: number } {
+  const pitch = typeof config.pitch === "number" && Number.isFinite(config.pitch) ? Math.round(config.pitch) : DEFAULT_PITCH
+  const wpm = typeof config.wpm === "number" && Number.isFinite(config.wpm) ? Math.round(config.wpm) : DEFAULT_WPM
+  return {
+    radio: config.radio === "B" ? "B" : "A",
+    listen: config.listen === "pitch" ? "pitch" : "all",
+    pitch: Math.min(PITCH_RANGE.high, Math.max(PITCH_RANGE.low, pitch)),
+    wpm: Math.min(WPM_RANGE.high, Math.max(WPM_RANGE.low, wpm)),
+    minSnr: MIN_SNRS.find((db) => String(db) === String(config.sensitivity)) ?? DEFAULT_MIN_SNR,
+  }
+}
+
 /// Acts on what the operator did; the placement's config when it changes.
 async function handle(
   held: Held,
@@ -227,25 +290,15 @@ async function handle(
 ): Promise<Record<string, JSONValue> | null> {
   const { session } = held
   switch (event.action) {
-    case "radio": {
-      const radio: Radio = event.text === "B" ? "B" : "A"
-      session.setRadio(radio)
-      return { ...config, radio }
-    }
-    case "listen": {
-      const listen: Listen = event.text === "pitch" ? "pitch" : "all"
-      await session.setListen(listen)
-      return { ...config, listen }
-    }
-    case "pitch":
-      // A tone out of range is not read: the field goes back to the one read.
-      return (await session.setPitch(Number(event.text))) ? { ...config, listen: session.listen, pitch: session.pitch } : null
     case "follow": {
       // Reads only the station of the lane, at its tone.
       const lane = event.layer?.startsWith("lane:") ? session.lane(Number(event.layer.slice(5))) : undefined
       if (lane?.audioHz == null) return null
       return (await session.setPitch(lane.audioHz)) ? { ...config, listen: session.listen, pitch: session.pitch } : null
     }
+    case "all":
+      await session.setListen("all")
+      return { ...config, listen: "all" }
     case "start":
       await session.start()
       return null
@@ -293,81 +346,153 @@ export function runId(lane: Lane, word: Word): string {
   return `${lane.key}:${word.at}`
 }
 
-/// How sure the copy is of a word, as its weight: a word read once is
-/// thinner than the copy around it, one read again and again as bold as the
-/// mono face draws.
-export const WEIGHTS: Record<Level, number> = { 1: 300, 2: 500, 3: 700 }
+/// The shades copy is drawn in, the surest first: each the share of the
+/// text color in it, the rest the pane's ground, so the scale follows the
+/// theme light or dark.
+export const INK = [1, 0.84, 0.7, 0.58, 0.47, 0.38, 0.3] as const
+export type Shade = 0 | 1 | 2 | 3 | 4 | 5 | 6
 
-/// The copy as runs: each call and exchange word its own, weighted by how
-/// sure the copy is of it, each call green, or grey and struck out when
-/// `dupes` says it would be a dupe, and the text between merged into plain
-/// runs.
-export function runsOf(lane: Lane, words: readonly Word[], dupes: ReadonlyMap<string, boolean>, t: T): PanelSceneTextRun[] {
+/// How sure the copy is of a word as a shade, by its confidence: none said
+/// is drawn in the text color.
+export function shadeOfConfidence(confidence: number | null): Shade {
+  if (confidence == null || confidence >= 0.8) return 0
+  if (confidence >= 0.7) return 1
+  if (confidence >= 0.6) return 2
+  if (confidence >= 0.5) return 3
+  if (confidence >= 0.4) return 4
+  if (confidence > 0.25) return 5
+  return 6
+}
+
+/// From this confidence a word is bold, and a call still needed green.
+export const BOLD_FROM = 0.9
+
+/// How sure the copy is of a word: the modem's own confidence, raised to
+/// [BOLD_FROM] for a call or exchange value heard again, which a second
+/// reading confirms whatever the modem made of either.
+export function confidenceOf(word: Word, modem: number | null): number | null {
+  return word.repeated === true ? Math.max(modem ?? 0, BOLD_FROM) : modem
+}
+
+/// The color of each shade in `colors`, none for the text color itself. A
+/// theme that gives no plain text and ground colors gets its secondary and
+/// faint text colors, the scale in two steps.
+export function paletteOf(colors: Record<string, string> | undefined): (shade: Shade) => string | undefined {
+  const ink = rgbOf(colors?.onSurface)
+  const ground = rgbOf(colors?.surface)
+  return (shade) => {
+    if (shade === 0) return undefined
+    if (ink == null || ground == null) return shade <= 2 ? "onSurfaceVariant" : "outline"
+    const share = INK[shade]
+    return `#${ink.map((c, i) => Math.round(c * share + ground[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`
+  }
+}
+
+function rgbOf(hex: string | undefined): [number, number, number] | null {
+  const match = hex != null ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex) : null
+  return match != null ? [parseInt(match[1], 16), parseInt(match[2], 16), parseInt(match[3], 16)] : null
+}
+
+/// The copy as runs: every word greyer the less sure the copy is of it
+/// ([confidenceOf]) and bold from [BOLD_FROM]; each call and exchange word
+/// its own run, a sure call green when `dupes` says it is needed, any call
+/// grey and struck out when it would be a dupe; every word the modem said
+/// a confidence for its own run, its menu, opened by a click or a
+/// right-click, saying it. The app draws no hover labels, so the menu is
+/// where the figure is.
+export function runsOf(lane: Lane, words: readonly Word[], dupes: ReadonlyMap<string, boolean>, palette: (shade: Shade) => string | undefined, t: T): PanelSceneTextRun[] {
   const { text, base } = lane
   const runs: PanelSceneTextRun[] = []
   let plain = ""
-  let plainPending = false
+  // The look of the text in `plain`: in italics, still pending, or else its color.
+  let plainStyle: { pending: boolean; color?: string; bold?: boolean } = { pending: false }
   let from = 0
   const flush = () => {
-    if (plain !== "") runs.push(plainPending ? { text: plain, italic: true, color: "onSurfaceVariant" } : { text: plain })
+    if (plain !== "")
+      runs.push(
+        plainStyle.pending
+          ? { text: plain, italic: true, color: "onSurfaceVariant" }
+          : { text: plain, ...(plainStyle.color != null ? { color: plainStyle.color } : {}), ...(plainStyle.bold === true ? { weight: 700 } : {}) },
+      )
     plain = ""
   }
-  const addPlain = (piece: string, pending: boolean) => {
+  const addPlain = (piece: string, style: { pending: boolean; color?: string; bold?: boolean }) => {
     if (piece === "") return
-    if (pending !== plainPending) flush()
-    plainPending = pending
+    if (style.pending !== plainStyle.pending || style.color !== plainStyle.color || style.bold !== plainStyle.bold) flush()
+    plainStyle = style
     plain += piece
   }
   for (const word of words) {
     const start = word.at - base
-    addPlain(text.slice(from, start), plainPending)
+    // The space between words goes with the word before it, unbolded.
+    addPlain(text.slice(from, start), { ...plainStyle, bold: undefined })
     from = start + word.text.length
     if (word.kind === "report") {
-      addPlain("", false)
       flush()
+      plainStyle = { pending: false }
       runs.push({ text: word.text, color: "outline", ...(word.pending ? { italic: true } : {}) })
       continue
     }
     if (word.kind !== "call" && word.kind !== "exchange") {
-      addPlain(word.text, word.pending === true)
+      const confidence = word.pending === true ? null : lane.confidenceAt(word.at, word.text.length)
+      if (confidence == null) {
+        addPlain(word.text, { pending: word.pending === true })
+        continue
+      }
+      // Its own run, so its menu can say how sure the modem is of it.
+      flush()
+      plainStyle = { pending: false }
+      const color = palette(shadeOfConfidence(confidence))
+      runs.push({
+        text: word.text,
+        id: runId(lane, word),
+        ...(color != null ? { color } : {}),
+        ...(confidence >= BOLD_FROM ? { weight: 700 } : {}),
+        menu: [{ label: t("sure", { percent: Math.round(confidence * 100) }), event: "sure" }],
+      })
       continue
     }
     flush()
-    const level = word.level ?? 1
-    const run: PanelSceneTextRun = { text: word.text, id: runId(lane, word), weight: WEIGHTS[level] }
+    plainStyle = { pending: false }
+    const modem = lane.confidenceAt(word.at, word.text.length)
+    const confidence = confidenceOf(word, modem)
+    const sureEnough = confidence != null && confidence >= BOLD_FROM
+    const color = palette(shadeOfConfidence(confidence))
+    const run: PanelSceneTextRun = { text: word.text, id: runId(lane, word), weight: sureEnough ? 700 : 400, ...(color != null ? { color } : {}) }
+    const sure =
+      modem != null ? [{ label: t(word.repeated === true ? "sureRepeated" : "sure", { percent: Math.round(modem * 100) }), event: "sure" }] : []
     if (word.pending) run.italic = true
     if (word.kind === "call") {
       const dupe = dupes.get(word.call!)
       if (dupe === true) {
         run.color = "worked"
         run.strikethrough = true
-      } else if (dupe === false) {
+      } else if (dupe === false && sureEnough) {
         run.color = "positive"
       }
       run.event = "call"
-      run.menu = [{ label: t("useAsCall", { call: word.call }), event: "call" }]
+      run.menu = [...sure, { label: t("useAsCall", { call: word.call }), event: "call" }]
     } else {
       run.underline = true
-      run.color = "primary"
       run.event = `field:${word.matches![0].field.key}`
-      run.menu = word.matches!.map((match) => ({ label: t("fillField", { field: match.field.label, value: match.value }), event: `field:${match.field.key}` }))
+      run.menu = [...sure, ...word.matches!.map((match) => ({ label: t("fillField", { field: match.field.label, value: match.value }), event: `field:${match.field.key}` }))]
     }
     runs.push(run)
   }
-  addPlain(text.slice(from), plainPending)
+  addPlain(text.slice(from), plainStyle)
   flush()
   return runs
 }
 
-export function statusOf(session: DecoderSession, t: T): string {
-  if (session.error != null) return t("unavailable")
+export function statusOf(session: DecoderSession, lanes: number, t: T): { text: string; event?: string } | null {
+  if (session.error != null) return { text: t("unavailable") }
   const state = session.state
   const problem = state?.problem
-  if (problem != null) return t(problem === "noAudio" || problem === "dataOff" ? problem : "failed")
-  // Another pane set the shared modem the other way.
-  if (state?.searching === true && session.listen === "pitch") return t("takenSearching")
-  if (state?.searching === false && session.listen === "all") return t("takenTracking")
-  return session.listen === "all" ? t("listeningAll") : t("listening", { hz: session.pitch })
+  if (problem != null) return { text: t(problem === "noAudio" || problem === "dataOff" ? problem : "failed") }
+  if (state?.searching === true && session.listen === "pitch") return { text: t("takenSearching"), event: "start" }
+  if (state?.searching === false && session.listen === "all") return { text: t("takenTracking"), event: "start" }
+  if (lanes > 0) return null
+  return { text: session.listen === "all" ? t("listeningAll") : t("listening", { hz: session.pitch }) }
 }
 
 /// What a lane's header says of its station: its tone, speed and strength,
@@ -387,9 +512,20 @@ function headerRuns(session: DecoderSession, lane: Lane, t: T): PanelSceneTextRu
   const run: PanelSceneTextRun = { text: headerOf(lane, t) || t("station"), id: `lane:${lane.key}`, color: lane.stream == null ? "outline" : "onSurfaceVariant" }
   const followable = session.listen === "all" && lane.audioHz != null && lane.audioHz >= PITCH_RANGE.low && lane.audioHz <= PITCH_RANGE.high
   if (followable) run.menu = [{ label: t("follow"), event: "follow" }]
+  else if (session.listen === "pitch") run.menu = [{ label: t("readAll"), event: "all" }]
   return [run]
 }
 
+/// The pane's own spacing, the height of a line of label text, and of the
+/// Clear button, in logical pixels.
+const PAD = 8
+const LINE = 18
+const BUTTON = 32
+
+/// The lanes one under another, each its header over its copy, sharing the
+/// pane's height, and the Clear button floating over their top right corner,
+/// so it takes no line of its own. Placed by rect rather than by a layout: a
+/// layout puts nothing over anything else.
 export function sceneOf(
   session: DecoderSession,
   read: readonly { lane: Lane; words: readonly Word[] }[],
@@ -397,70 +533,49 @@ export function sceneOf(
   env: PanelEnvironment,
   t: T,
 ): PanelScene {
-  const controls: PanelScene["controls"] = [
-    {
-      id: "radio",
-      kind: "nativeSegmented",
-      label: t("radio"),
-      value: "radio",
-      event: "radio",
-      options: [
-        { label: "A", value: "A" },
-        { label: "B", value: "B" },
-      ],
-    },
-    {
-      id: "listen",
-      kind: "nativeSegmented",
-      label: t("listen"),
-      value: "listen",
-      event: "listen",
-      options: [
-        { label: t("listenAll"), value: "all" },
-        { label: t("listenPitch"), value: "pitch" },
-      ],
-    },
-    ...(session.listen === "pitch" ? [{ id: "pitch", kind: "nativeTextField" as const, label: t("pitch"), value: "pitch", event: "pitch" }] : []),
-    { id: "start", kind: "nativeButton", label: t(session.listen === "all" ? "search" : "track"), event: "start", variant: "outlined" },
-    { id: "clear", kind: "nativeButton", label: t("clear"), event: "clear", variant: "outlined" },
-    { id: "status", kind: "nativeText", label: t("status"), value: "status", style: "label" },
-  ]
-  const lanes: PanelSceneLayoutNode[] = []
+  const width = env.width - 2 * PAD
+  const controls: PanelScene["controls"] = []
+  const layers: PanelScene["layers"] = []
+  const palette = paletteOf(env.colors)
+  const rule = env.colors?.outlineVariant ?? "#808080"
+  let y = PAD
+  const status = statusOf(session, read.length, t)
+  if (status != null) {
+    const run: PanelSceneTextRun = { text: status.text, id: "status", color: "onSurfaceVariant", ...(status.event != null ? { event: status.event, underline: true } : {}) }
+    controls.push({ id: "status", kind: "richText", label: t("status"), style: "label", runs: [run], x: PAD, y, width: width - BUTTON - 4, height: LINE * 2 })
+    y += LINE * 2 + 4
+  }
+  const gap = PAD
+  const laneHeight = read.length > 0 ? (env.height - PAD - y - gap * (read.length - 1)) / read.length : 0
   for (const { lane, words } of read) {
     controls.push(
-      { id: `head:${lane.key}`, kind: "richText", label: t("station"), style: "label", runs: headerRuns(session, lane, t) },
-      { id: `copy:${lane.key}`, kind: "richText", label: t("copy"), style: "mono", followEnd: true, runs: runsOf(lane, words, dupes, t) },
+      { id: `head:${lane.key}`, kind: "richText", label: t("station"), style: "label", runs: headerRuns(session, lane, t), x: PAD, y, width, height: LINE },
+      {
+        id: `copy:${lane.key}`,
+        kind: "richText",
+        label: t("copy"),
+        style: "mono",
+        followEnd: true,
+        runs: runsOf(lane, words, dupes, palette, t),
+        x: PAD,
+        y: y + LINE + 4,
+        width,
+        height: Math.max(LINE, laneHeight - LINE - 4),
+      },
     )
-    lanes.push({ column: [{ control: `head:${lane.key}` }, { control: `copy:${lane.key}`, flex: 1 }], flex: 1, crossAxisAlignment: "stretch" })
+    // A hairline under the header, between it and the copy.
+    layers.push({ id: `rule:${lane.key}`, x: PAD, y: y + LINE + 1, width, height: 1, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="1"><rect width="${width}" height="1" fill="${rule}"/></svg>` })
+    y += laneHeight + gap
   }
+  // Last, so it paints over the copy under it.
+  controls.push({ id: "clear", kind: "nativeButton", variant: "icon", icon: "backspace-outline", label: t("clear"), event: "clear", x: env.width - PAD - BUTTON, y: Math.max(0, PAD - 6), width: BUTTON, height: BUTTON })
   return {
     version: 1,
     width: env.width,
     height: env.height,
     values: {},
-    strings: { radio: session.radio, listen: session.listen, pitch: String(session.pitch), status: statusOf(session, t) },
-    layers: [],
+    strings: {},
+    layers,
     controls,
-    layout: {
-      column: [
-        {
-          wrap: [
-            { control: "radio" },
-            { control: "listen" },
-            ...(session.listen === "pitch" ? [{ control: "pitch", width: 90 }] : []),
-            { control: "start" },
-            { control: "clear" },
-            { control: "status" },
-          ],
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: "center",
-        },
-        ...lanes,
-      ],
-      spacing: 8,
-      padding: 8,
-      crossAxisAlignment: "stretch",
-    },
   }
 }

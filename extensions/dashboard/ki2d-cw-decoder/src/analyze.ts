@@ -40,6 +40,9 @@ export interface Word {
   text: string
   kind: WordKind
   level?: Level
+  /// A call heard more than once, or an exchange value the station sent
+  /// before or the next in its run of serials: not a single reading.
+  repeated?: boolean
   /// The call as it would be logged.
   call?: string
   /// The fields an exchange word fills, the one it was read as first.
@@ -228,7 +231,11 @@ export function analyze(text: string, options: AnalyzeOptions = {}): Word[] {
   }
 
   const heard = options.heard ?? countCalls([text])
-  for (const word of words) if (word.call != null) word.level = Math.min(3, heard.get(word.call)!) as Level
+  for (const word of words) {
+    if (word.call == null) continue
+    word.level = Math.min(3, heard.get(word.call)!) as Level
+    word.repeated = heard.get(word.call)! > 1
+  }
 
   readExchanges(words, fieldsFor)
 
@@ -280,10 +287,15 @@ function readExchanges(words: Word[], fieldsFor: (call: string | null) => FieldS
       const { field, value } = matches[0]
       const before = sent.get(field.key) ?? []
       let level: Level = inOrder && !loose(field) ? 2 : 1
-      if (before.includes(value)) level = loose(field) ? 2 : 3
-      else if (field.numeric && before.length > 0) {
+      if (before.includes(value)) {
+        level = loose(field) ? 2 : 3
+        candidate.repeated = true
+      } else if (field.numeric && before.length > 0) {
         const step = Number(value) - Number(before[before.length - 1])
-        if (step > 0 && step <= SEQUENCE_STEP) level = 3
+        if (step > 0 && step <= SEQUENCE_STEP) {
+          level = 3
+          candidate.repeated = true
+        }
       }
       candidate.level = level
       sent.set(field.key, [...before, value])

@@ -15,10 +15,16 @@ import { test } from "node:test"
 
 import type { CandidateVerdict, ExchangeField, HookContext, JSONValue, LoggingDraft, LoggingSet, ModemHandle, PanelEnvironment, PanelSceneEvent } from "@ham2k/extension-sdk"
 
-import { createDecoder, type DecoderHost, WEIGHTS } from "./panel.ts"
+import { createDecoder, type DecoderHost, paletteOf, type Shade } from "./panel.ts"
 import { COPY_KEPT, DecoderSession, LANE_QUIET_MILLIS } from "./session.ts"
 
-const ENV = { width: 400, height: 240, typography: {} } as unknown as PanelEnvironment
+/// A run's look: its weight, and its color where it has one.
+const lookOf = (run: { weight?: number; color?: string }) => ({ weight: run.weight, ...(run.color != null ? { color: run.color } : {}) })
+
+const ENV = { width: 400, height: 240, typography: {}, colors: { onSurface: "#000000", surface: "#ffffff", outlineVariant: "#cccccc" } } as unknown as PanelEnvironment
+const palette = paletteOf(ENV.colors)
+/// The look of a word drawn in `shade`, regular unless said.
+const shaded = (shade: Shade, weight = 400) => ({ weight, ...(palette(shade) != null ? { color: palette(shade) } : {}) })
 
 class FakeModem {
   onstate: ModemHandle["onstate"] = null
@@ -32,6 +38,9 @@ class FakeModem {
   kind = "cw" as const
   tracks: number[] = []
   searches = 0
+  speeds: ({ wpm: number } | null)[] = []
+  hints: string[][] = []
+  minSnrs: (number | null)[] = []
   closed = false
   async track(options: { audioHz: number }) {
     this.tracks.push(options.audioHz)
@@ -45,11 +54,20 @@ class FakeModem {
   }
   async stop() {}
   async setRange() {}
+  async setSpeed(speed: { wpm: number } | null) {
+    this.speeds.push(speed)
+  }
+  async setHints(words: string[]) {
+    this.hints.push(words)
+  }
+  async setMinSnr(db: number | null) {
+    this.minSnrs.push(db)
+  }
   close() {
     this.closed = true
   }
   /// The modem reading `text` from a stream, the first by default.
-  hear(text: string, options: { final?: boolean; at?: number; confidence?: number; streamId?: number; audioHz?: number } = {}) {
+  hear(text: string, options: { final?: boolean; at?: number; confidence?: number; streamId?: number; audioHz?: number; voice?: number } = {}) {
     this.ontext!({
       streamId: options.streamId ?? 1,
       text,
@@ -57,6 +75,7 @@ class FakeModem {
       timeMillis: options.at ?? 0,
       confidence: options.confidence,
       ...(options.audioHz != null ? { audioHz: options.audioHz } : {}),
+      ...(options.voice != null ? { voice: options.voice } : {}),
     })
   }
 }
@@ -204,14 +223,14 @@ test("each station has its own lane, lowest pitch first, its header saying how i
 test("a call heard from two stations counts as heard twice", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
-  modems[0].hear("CQ TEST K1ABC ", { audioHz: 610 })
-  modems[0].hear("K1ABC W9XYZ ", { streamId: 2, audioHz: 720 })
+  modems[0].hear("CQ TEST K1ABC ", { audioHz: 610, confidence: 0.55 })
+  modems[0].hear("K1ABC W9XYZ ", { streamId: 2, audioHz: 720, confidence: 0.55 })
   const lanes = await lanesOf(decoder, ctxWith(() => null))
   assert.deepEqual(
-    lanes.map((lane) => lane.runs.find((run) => run.text === "K1ABC")!.weight),
-    [WEIGHTS[2], WEIGHTS[2]],
+    lanes.map((lane) => lookOf(lane.runs.find((run) => run.text === "K1ABC")!)),
+    [shaded(0, 700), shaded(0, 700)],
   )
-  assert.equal(lanes[1].runs.find((run) => run.text === "W9XYZ")!.weight, WEIGHTS[1])
+  assert.deepEqual(lookOf(lanes[1].runs.find((run) => run.text === "W9XYZ")!), shaded(3))
 })
 
 test("at pitch, a search another pane started is not the pane's copy", async () => {
@@ -251,12 +270,23 @@ test("a station gone quiet keeps its lane a while, then loses it", async () => {
   assert.equal(textOf(await runsOf(decoder, ctxWith(() => null))), "W9XYZ ")
 })
 
+// Tuned away, the stations read are gone: their copy kept a minute would
+// sit beside the new frequency's as if heard there.
+test("a station the dial took out of range loses its lane at once", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].onstream!({ id: 1, state: "locked", tracked: false, widthHz: 100, audioHz: 700 })
+  modems[0].hear("CQ TEST K1ABC ")
+  modems[0].onstream!({ id: 1, state: "lost", tracked: false, widthHz: 100, audioHz: 200 })
+  assert.deepEqual(await lanesOf(decoder, ctxWith(() => null)), [])
+})
+
 test("the exchange is read with the contest's fields for the call being copied", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   const modem = modems[0]
   modem.onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
-  modem.hear("K1ABC 5NN 5 TU ")
+  modem.hear("K1ABC 5NN 5 TU ", { confidence: 0.65 })
   const asked: JSONValue[] = []
   const runs = await runsOf(
     decoder,
@@ -268,7 +298,7 @@ test("the exchange is read with the contest's fields for the call being copied",
   assert.deepEqual(asked, [{ their: { call: "K1ABC" } }])
   const five = runs.find((run) => run.text === "5")!
   assert.equal(five.event, "field:cqww/zone")
-  assert.equal(five.weight, WEIGHTS[2], "read in the exchange's order, once")
+  assert.deepEqual(lookOf(five), shaded(2), "heard once: as sure as the modem is of it")
 })
 
 test("a click on a call fills the call of the pane's radio's set", async () => {
@@ -286,7 +316,7 @@ test("without SO2R, a pane on Radio B fills the one set there is", async () => {
   await place(decoder, { radio: "B" })
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
   modems[0].hear("CQ K1ABC ")
-  const call = (await runsOf(decoder, ctxWith(() => null))).find((run) => run.text === "K1ABC")!
+  const call = (await runsOf(decoder, ctxWith(() => null), { radio: "B" })).find((run) => run.text === "K1ABC")!
   await click(decoder, call.id!, "call")
   assert.deepEqual(
     calls.updates.map((update) => update.set),
@@ -353,6 +383,43 @@ test("a pause between overs starts a new line", async () => {
   assert.equal(textOf(runs), "CQ K1ABC TEST \nCQ K1ABC ")
 })
 
+// A caller answering on the run station's pitch shares its stream, well
+// inside a pause: without the modem's word on who sent what, the two run
+// together on one line. A station the modem only thinks changed, sending on
+// at once, is one fist's slip: split off, its words would stand alone.
+test("another station taking its turn on a stream starts a new line, and one sending on at once does not", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
+  modems[0].hear("CQ", { at: 0, voice: 0 })
+  modems[0].hear(" ", { at: 100, voice: 0 })
+  modems[0].hear("K1ABC", { at: 200, voice: 0 })
+  modems[0].hear(" ", { at: 300, voice: 0 })
+  modems[0].hear("N0DEV", { at: 2_000, voice: 1 })
+  modems[0].hear(" ", { at: 2_100, voice: 1 })
+  modems[0].hear("N0DEV", { at: 2_400, voice: 0 })
+  const runs = await runsOf(decoder, ctxWith(() => null))
+  assert.equal(textOf(runs), "CQ K1ABC \nN0DEV N0DEV")
+})
+
+// The modem reads a word it was told to expect through a fist's slips, so
+// the pane tells it the calls it is most sure of. The modem is shared and
+// renders come often: the same list again is not news.
+test("the pane tells the modem the calls heard twice, the one being logged and the station's own, and only when they change", async () => {
+  const { decoder, modems } = harness({ draft: { set: "A", qso: { their: { call: "w9xyz" } } } as unknown as LoggingDraft })
+  await place(decoder)
+  modems[0].hear("CQ TEST K1ABC ")
+  modems[0].hear("K1ABC ", { streamId: 2 })
+  modems[0].hear("KB2XX ", { streamId: 2 })
+  const render = () => decoder.render({ ...args(), operation: { uuid: "op-1", stationCall: "N0DEV" } }, ctxWith(() => null))
+  await render()
+  await render()
+  assert.deepEqual(modems[0].hints, [["K1ABC", "W9XYZ", "N0DEV"]], "a call heard once is not yet sure")
+  modems[0].hear("KB2XX ")
+  await render()
+  assert.deepEqual(modems[0].hints.at(-1), ["K1ABC", "KB2XX", "W9XYZ", "N0DEV"])
+})
+
 test("copy past what a lane keeps is dropped from the front, a word at a time, and a click still finds its word", () => {
   const session = new DecoderSession({ open: () => new FakeModem() as unknown as ModemHandle, report() {}, now: () => 0 })
   session.open()
@@ -373,25 +440,36 @@ test("taken out of every layout, the pane closes its modem", async () => {
   assert.equal(decoder.sessions.size, 0)
 })
 
-test("a call heard once is thinner than the copy around it, and one heard again and again is as bold as it goes, everywhere it shows", async () => {
+// A mono face draws only regular and bold: levels told apart by weight
+// alone would show the operator two, so below bold they differ by shade,
+// and the shades follow the theme's text and ground. A call heard once is
+// only as sure as the modem; a second reading confirms it whatever the
+// modem made of either.
+test("a call heard once is as grey as the modem is unsure of it, and one heard twice is bold, everywhere it shows", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
-  modems[0].hear("CQ K1ABC W9XYZ W9XYZ W9XYZ ")
+  modems[0].hear("CQ K1ABC W9XYZ W9XYZ ", { confidence: 0.45 })
+  modems[0].hear("N0DEV ", { confidence: 0.92 })
   const runs = await runsOf(decoder, ctxWith(() => null))
-  assert.equal(runs.find((run) => run.text === "K1ABC")!.weight, 300)
-  assert.ok(WEIGHTS[1] < 400, "plain copy is drawn at 400")
+  assert.deepEqual(lookOf(runs.find((run) => run.text === "K1ABC")!), shaded(4))
+  assert.deepEqual(runs.filter((run) => run.text === "W9XYZ").map(lookOf), [shaded(0, 700), shaded(0, 700)])
+  assert.deepEqual(lookOf(runs.find((run) => run.text === "N0DEV")!), shaded(0, 700), "heard once, but the modem is sure")
+  const shades = ([1, 2, 3, 4, 5, 6] as Shade[]).map((shade) => parseInt(palette(shade)!.slice(1, 3), 16))
   assert.deepEqual(
-    runs.filter((run) => run.text === "W9XYZ").map((run) => run.weight),
-    [700, 700, 700],
+    shades,
+    [...shades].sort((a, b) => a - b),
+    "each shade paler than the one before, over a white ground",
   )
+  assert.equal(new Set(shades).size, 6, "and each its own")
+  assert.equal(paletteOf({ onSurface: "#ffffff", surface: "#000000" })(6), "#4d4d4d", "on a dark ground, paler is darker")
 })
 
 test("a call that would be a dupe is grey and struck out, one that would not is green, and one not yet judged is neither", async () => {
   const { decoder, modems } = harness({ draft: { set: "A", qso: { band: "20m", mode: "CW" } } })
   await place(decoder)
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
-  modems[0].hear("CQ K1ABC W9XYZ ")
+  modems[0].hear("CQ K1ABC W9XYZ W9XYZ W9XYZ N0DEV ", { confidence: 0.6 })
   const asked: Record<string, Record<string, JSONValue>>[] = []
   let answer: Record<string, CandidateVerdict> | null = null
   const ctx = ctxWith(
@@ -408,12 +486,13 @@ test("a call that would be a dupe is grey and struck out, one that would not is 
     const run = runs.find((candidate) => candidate.text === call)!
     return { color: run.color, strikethrough: run.strikethrough ?? false }
   }
-  assert.deepEqual(style("K1ABC"), { color: undefined, strikethrough: false })
+  assert.deepEqual(style("W9XYZ"), { color: undefined, strikethrough: false })
 
   answer = { K1ABC: dupe }
   runs = await runsOf(decoder, ctx)
   assert.deepEqual(style("K1ABC"), { color: "worked", strikethrough: true })
   assert.deepEqual(style("W9XYZ"), { color: "positive", strikethrough: false }, "no verdict is no scorer calling it a dupe")
+  assert.deepEqual(style("N0DEV"), { color: palette(2), strikethrough: false }, "green says needed only of a call the copy is sure of")
   // The band and mode of the radio's own set, not the contact in front (40m SSB).
   assert.deepEqual(asked[1].K1ABC, { their: { call: "K1ABC" }, band: "20m", mode: "CW" })
 
@@ -425,7 +504,7 @@ test("a contact logged has every call judged again", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
-  modems[0].hear("CQ K1ABC ")
+  modems[0].hear("CQ K1ABC K1ABC K1ABC ")
   let answer: Record<string, CandidateVerdict> = {}
   const ctx = ctxWith(
     () => null,
@@ -436,4 +515,132 @@ test("a contact logged has every call judged again", async () => {
   answer = { K1ABC: dupe }
   runs = await runsOf(decoder, ctx, {}, 11)
   assert.equal(runs.find((run) => run.text === "K1ABC")!.strikethrough, true)
+})
+
+// The settings form is the only place the pane is steered from: a render
+// that did not read its config would leave a change there unread, and one
+// that steered the modem every time would restart its search each second.
+test("a change in the pane's settings steers the decoder once, and a render that changes nothing leaves it be", async () => {
+  const { decoder, modems, calls } = harness()
+  await place(decoder)
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "all", pitch: 600 })
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "all", pitch: 600 })
+  assert.equal(modems[0].searches, 1, "the search the placement started, and no other")
+
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 650 })
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 650 })
+  assert.deepEqual(modems[0].tracks, [650])
+
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 5000 })
+  assert.deepEqual(modems[0].tracks, [650, 1200], "a pitch past the range is read at its end")
+
+  assert.deepEqual(modems[0].speeds, [{ wpm: 28 }], "a contest's speed, expected from the start")
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 1200, wpm: 22 })
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 1200, wpm: 22 })
+  assert.deepEqual(modems[0].speeds, [{ wpm: 28 }, { wpm: 22 }])
+
+  assert.deepEqual(modems[0].minSnrs, [10], "10 dB over the noise, from the start")
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 1200, wpm: 22, sensitivity: "13" })
+  await lanesOf(decoder, ctxWith(() => null), { radio: "A", listen: "pitch", pitch: 1200, wpm: 22, sensitivity: "13" })
+  assert.deepEqual(modems[0].minSnrs, [10, 13])
+
+  await lanesOf(decoder, ctxWith(() => null), { radio: "B", listen: "pitch", pitch: 1200 })
+  assert.deepEqual(calls.opened, [{ radio: "A" }, { radio: "B" }])
+  assert.equal(modems[0].closed, true)
+})
+
+test("at pitch, a lane's menu goes back to every station, and says so in the pane's config", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder, { listen: "pitch", pitch: 650 })
+  modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100, audioHz: 650 })
+  modems[0].hear("CQ K1ABC ")
+  const [lane] = await lanesOf(decoder, ctxWith(() => null), { listen: "pitch", pitch: 650 })
+  assert.deepEqual(lane.header.menu?.map((item) => item.event), ["all"])
+  const answer = await click(decoder, lane.header.id!, "all")
+  assert.equal(modems[0].searches, 1)
+  assert.deepEqual(answer.config, { listen: "all" })
+})
+
+// Clear floats over the copy: a control in a row of its own would take a
+// line of copy from every pane, and one drawn first would be painted over.
+test("Clear sits in the pane's top right corner, over the copy, and is the last thing drawn", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("CQ K1ABC ")
+  const content = (await decoder.render(args(), ctxWith(() => null))) as { scene: { controls: { id: string; x?: number; y?: number; width?: number; height?: number }[] } }
+  const controls = content.scene.controls
+  const clear = controls.at(-1)!
+  assert.equal(clear.id, "clear")
+  assert.equal(clear.x! + clear.width!, ENV.width - 8)
+  const copy = controls.find((control) => control.id.startsWith("copy:"))!
+  assert.ok(clear.y! < copy.y! && clear.y! + clear.height! > copy.y!, "it overlaps the copy's top")
+})
+
+test("another pane steering the decoder the other way says so, and a click on that takes it back", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  await Promise.resolve()
+  modems[0].onstate!({ kind: "cw", problem: null, searching: false } as unknown as Parameters<NonNullable<ModemHandle["onstate"]>>[0])
+  const content = (await decoder.render(args(), ctxWith(() => null))) as { scene: { controls: { id: string; runs?: Run[] }[] } }
+  const status = content.scene.controls.find((control) => control.id === "status")!.runs![0]
+  assert.equal(status.event, "start")
+  await click(decoder, "status", "start")
+  assert.equal(modems[0].searches, 2)
+})
+
+// Most of a lane's copy is neither a call nor an exchange: greyed only where
+// those are, the noise the modem doubts reads as surely as a clean CQ.
+test("a word that is no call or exchange is as grey as the modem doubts it, bold when it is sure, and the space after it is not", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
+  modems[0].hear("CQ ", { confidence: 0.9 })
+  modems[0].hear("TU ", { confidence: 0.85 })
+  modems[0].hear("TEST ", { confidence: 0.5 })
+  modems[0].hear("EEE ", { confidence: 0.3 })
+  modems[0].hear("III ", { confidence: 0.2 })
+  const runs = await runsOf(decoder, ctxWith(() => null))
+  const runOf = (word: string) => runs.find((run) => run.text.includes(word))!
+  assert.deepEqual(lookOf(runOf("CQ")), { weight: 700 })
+  assert.equal(runOf("CQ").text, "CQ", "the space after a bold word is not bold")
+  assert.deepEqual(lookOf(runOf("TU")), { weight: undefined }, "under 90%: the text color, not bold")
+  assert.equal(runOf("TEST").color, palette(3))
+  assert.equal(runOf("EEE").color, palette(5))
+  assert.equal(runOf("III").color, palette(6), "a quarter or less: the palest")
+  assert.deepEqual(runOf("TEST").menu?.map((item) => item.label), ["Decoded 50% sure"], "a click or right-click on any word says how sure")
+  assert.equal(runOf("TEST").event, undefined, "with no event, a click opens the menu")
+})
+
+// The app draws no hover labels: the run's menu is the one place the
+// operator can read the modem's own figure for a word.
+test("a call's menu says how sure the modem is of it, first", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
+  modems[0].hear("CQ K1ABC ", { confidence: 0.824 })
+  const run = (await runsOf(decoder, ctxWith(() => null))).find((candidate) => candidate.text === "K1ABC")!
+  assert.deepEqual(
+    run.menu?.map((item) => item.label),
+    ["Decoded 82% sure", "Use K1ABC as the call"],
+  )
+  await click(decoder, run.id!, "sure")
+})
+
+test("each station's header has a hairline under it, in the theme's divider color", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("CQ K1ABC ", { audioHz: 610 })
+  modems[0].hear("W9XYZ ", { streamId: 2, audioHz: 720 })
+  const content = (await decoder.render(args(), ctxWith(() => null))) as {
+    scene: { layers: { id: string; y: number; svg?: string }[]; controls: { id: string; y?: number; height?: number }[] }
+  }
+  const { layers, controls } = content.scene
+  assert.equal(layers.length, 2)
+  for (const layer of layers) {
+    const key = layer.id.slice(5)
+    const head = controls.find((control) => control.id === `head:${key}`)!
+    const copy = controls.find((control) => control.id === `copy:${key}`)!
+    assert.ok(layer.y >= head.y! + head.height! && layer.y < copy.y!, "between the header and the copy")
+    assert.match(layer.svg!, /fill="#cccccc"/)
+  }
 })
