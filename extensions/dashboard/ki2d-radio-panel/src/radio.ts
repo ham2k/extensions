@@ -10,7 +10,7 @@ type RadioHost = {
   kvGet?(key: string): Promise<JSONValue | null>; kvSet?(key: string, value: JSONValue): Promise<void>
 }
 const en = {
-  connect: 'Connect', disconnect: 'Disconnect', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge',
+  connect: 'Connect', disconnect: 'Disconnect', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge', filterPreset: 'Receive filter width', compression: 'COMP', alc: 'ALC',
   display: 'Display', both: 'Panadapter and waterfall', panOnly: 'Panadapter only', waterfallOnly: 'Waterfall only', off: 'Off',
   traceColors: 'Spectrum colors', primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary', colors: 'Waterfall colors', theme: 'Theme', classic: 'Classic', gray: 'Gray', heat: 'Heat', tune: 'Tune frequency', panadapter: 'Panadapter', tuner: 'Antenna tuner', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'TUNING', tuneFailed: 'ATU FAIL', tuneFailedShort: 'FAIL', startTune: 'Start a tune', tuneButton: 'TUNE', tuneShort: 'T',
   title: 'KI2D’s Radio Panel', description: 'Live CAT readout, meters and panadapter',
@@ -21,7 +21,7 @@ const en = {
   rejected: 'Radio is not connected or its readings are stale.', awaiting: 'Awaiting radio confirmation', unconfirmed: 'Radio has not confirmed the requested tune',
 }
 const es: typeof en = {
-  connect: 'Conectar', disconnect: 'Desconectar', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro',
+  connect: 'Conectar', disconnect: 'Desconectar', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro', filterPreset: 'Ancho del filtro de recepción', compression: 'COMP', alc: 'ALC',
   display: 'Pantalla', both: 'Panorámico y cascada', panOnly: 'Solo panorámico', waterfallOnly: 'Solo cascada', off: 'Apagada',
   traceColors: 'Colores del espectro', primary: 'Primario', secondary: 'Secundario', tertiary: 'Terciario', colors: 'Colores de la cascada', theme: 'Tema', classic: 'Clásicos', gray: 'Grises', heat: 'Calor', tune: 'Sintonizar frecuencia', panadapter: 'Panorámico', tuner: 'Acoplador de antena', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'AFINANDO', tuneFailed: 'ATU FALLO', tuneFailedShort: 'FALLO', startTune: 'Iniciar el afinado', tuneButton: 'AFINAR', tuneShort: 'T',
   title: 'Panel de radio de KI2D', description: 'Lecturas CAT, medidores y panorámico',
@@ -58,6 +58,8 @@ type View = ScopeView & { longSwrHold?: boolean; radio?: string; spectrum?: Spec
 /** Above this an SWR reads as a warning. */
 const swrWarning = 1.8
 const swrHoldMillis = 3000
+/** The transmit meters stay up this long after the radio unkeys, so a short transmission can be read. */
+const txLingerSeconds = 1
 /** A bad match stays up longer, so it is not missed. */
 const swrHighHoldMillis = 10000, swrHigh = 2.0
 
@@ -75,6 +77,13 @@ const filterWidths: Record<string, number[]> = {
   USB: [1800, 2100, 2400, 2700, 2900, 3300], LSB: [1800, 2100, 2400, 2700, 2900, 3300],
   CW: [50, 100, 250, 500, 1000], RTTY: [250, 500, 1000], AM: [5000, 6000, 8000, 10000], FM: [8000, 10000, 12000],
   'DATA-USB': [1500, 2400, 3000, 3600], 'DATA-LSB': [1500, 2400, 3000, 3600],
+}
+
+/** The four widths beside the passband box, by mode. */
+const presetWidths: Record<string, number[]> = {
+  USB: [1800, 2400, 2700, 3000], LSB: [1800, 2400, 2700, 3000], CW: [250, 400, 500, 600], 'CW-R': [250, 400, 500, 600],
+  'DATA-USB': [500, 1500, 2400, 3000], 'DATA-LSB': [500, 1500, 2400, 3000], RTTY: [250, 500, 1000, 2400],
+  AM: [4000, 6000, 8000, 10000], FM: [8000, 10000, 12000, 15000],
 }
 
 /**
@@ -228,7 +237,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       }
       // A bad match's longer hold: the host times the SWR shown, but only here is it known to keep the dBm away.
       const last = r?.lastTransmission
-      const longSwrHold = last?.swrAverage != null && last.swrAverage > swrHigh && args.clock.realNowMillis - last.endedAtMillis < swrHighHoldMillis
+      const longSwrHold = last?.swrAverage != null && last.swrAverage > swrHigh && args.clock.realNowMillis - last.endedAtMillis < txLingerSeconds * 1000 + swrHighHoldMillis
       const waiting = p.requested !== undefined || p.mode !== undefined
       const pending = waiting ? ((args.clock.realNowMillis - (p.sent ?? 0)) > 5000 ? t.unconfirmed : t.awaiting) : ''
       // The band plan where the operation's station is. With no station, or a call that names no country,
@@ -356,15 +365,18 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   // column on the right — the radio's name and the power button over the tuner's pill. Too narrow for
   // all three, the pills and the passband box move to a row of their own above the panafall.
   const pillWidth = 64, pillGap = 4, pillsHeight = line * 2 + pillGap, iconSize = 14, iconTarget = 28, numberWidth = 64
+  // The passband box and its presets beside it, a two-by-two grid as wide as the box: the left
+  // column's widest row, whether or not the mode has presets, so the frequency does not move with it.
+  const presetsWidth = numberWidth, leftWidth = numberWidth + pillGap + presetsWidth
   // Always the display size — a narrow pane clips the digits rather than shrinking them — in a field
   // as wide as `14,000.000`, the digits right-aligned in it.
   const base = e.typography.display, size = base.fontSize
   const scaled = size * base.scaledFontSize / base.fontSize, digit = scaled * .62
   const fieldWidth = (2 + .5 + 3 + .5 + 1.8) * digit
-  const compact = w < 12 + pillWidth + 12 + fieldWidth + 4 + 12 + pillWidth + 12
+  const compact = w < 12 + leftWidth + 12 + fieldWidth + 4 + 12 + pillWidth + 12
   const iconX = left + w - 12 - iconSize
   const columnX = left + w - 12 - Math.min(160, Math.max(pillWidth, w * .3))
-  const middleX = compact ? left + 12 : left + 12 + pillWidth + 12, middleWidth = columnX - 12 - middleX
+  const middleX = compact ? left + 12 : left + 12 + leftWidth + 12, middleWidth = columnX - 12 - middleX
   // The frequency and the meter under it, centred in what the button groups leave.
   const frequencyX = middleX + Math.max(0, (middleWidth - fieldWidth - 4) / 2)
   const tuner = r?.tuner ?? null, atuX = left + w - 12 - pillWidth
@@ -488,6 +500,23 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
       scene.controls!.push({ ...knob, id: 'passband-centre', label: t.filter, x: bx + third, width: third, value: 'pbCentre', event: 'pb-shift',
         valueY: 'pbWidth', eventY: 'pb-width', minY: 50, maxY: 12000, stepY: step, sensitivityY: step / 5 })
     }
+    presetGrid(bx + bw + pillGap, y)
+  }
+
+  // The mode's four widths, the one the filter has lit. Dimmed, and not buttons, while the radio's own
+  // filter is unknown: a width is set from it.
+  function presetGrid(gx: number, y: number) {
+    const widths = presetWidths[r?.mode ?? '']
+    if (!passband || !widths || gx + presetsWidth > left + w - 12) return
+    const real = r?.passband != null, active = real && canTune, current = passband[1] - passband[0]
+    const cw = (presetsWidth - pillGap) / 2, ch = (passbandHeight - pillGap) / 2
+    widths.slice(0, 4).forEach((width, i) => {
+      const cx = gx + (i % 2) * (cw + pillGap), cy = y + Math.floor(i / 2) * (ch + pillGap), lit = real && Math.abs(current - width) < 1
+      layers.push(svg(`passband-preset-${i}-box`, cx, cy, cw, ch, `<rect width="${cw}" height="${ch}" rx="4" fill="${lit ? alpha(c.primary, .35) : c.surfaceContainer}"/>`))
+      layers.push({ id: `passband-preset-${i}`, x: cx, y: cy + (ch - 12) / 2, width: cw, height: 12,
+        text: { literal: hz(width), size: 10, lineHeight: 1, fontWeight: lit ? 700 : 400, color: active ? c.onSurface : c.outline, align: 'center' } })
+      if (active) scene.controls!.push({ id: `passband-preset-${i}`, label: `${t.filterPreset} ${hz(width)}`, kind: 'button', x: cx, y: cy, width: cw, height: ch, event: `width-${width}` })
+    })
   }
 
   if (!compact) pills(rowY)
@@ -559,7 +588,9 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   // The meter and the passband box show whenever they end above the panel's bottom edge, or above
   // the lasting notice when there is one. Narrow, the row of pills under the meter comes first: the
   // meter shows only if that row still fits below it.
-  const floor = lasting ? bottom - 4 : top + h - 6, bar = 18, meterHeight = Math.max(line, bar + 26)
+  // Receiving, one bar; transmitting, two rows of two thinner ones, in the same height.
+  const floor = lasting ? bottom - 4 : top + h - 6, bar = 18, rxHeight = bar + 26, txBar = 10, txRow = txBar + 19
+  const meterHeight = Math.max(line, rxHeight, 2 * txRow + 2)
   const meterEnd = compact ? Math.max(y + meterHeight + 6, rightBottom + 10) + Math.max(pillsHeight, passbandHeight) : y + meterHeight
   const meterFits = w >= 220 && meterEnd <= floor
   const passbandFits = !compact && w >= 220 && leftBottom <= floor
@@ -569,20 +600,31 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     // Drawn from the radio's live values: no render is needed for the bars, the numbers, or the
     // switch between receive and transmit. Only the dBm/S-unit labels, the power ceiling and the SWR
     // hold come from here.
-    // The receive level sits inside the bar at its left, the SWR at its right.
-    const meterWidth = barWidth, meterX = barX, numberX = meterX + 3, numberY = y + 2, numberW = Math.min(60, meterWidth - 6)
+    // The receive level sits inside the bar at its left, the SWR at its right; the receive bar sits
+    // in the middle of the height the transmit rows take.
+    const meterWidth = barWidth, meterX = barX, ry = y + (meterHeight - rxHeight) / 2
+    const numberX = meterX + 3, numberY = ry + 2, numberW = Math.min(60, meterWidth - 6)
     const swrX = meterX + meterWidth - 3 - numberW
-    const rx = { value: 'radio.transmitting', input: [0, 1] as [number, number], output: [1, 0] as [number, number] }
-    const tx = { value: 'radio.transmitting', input: [0, 1] as [number, number], output: [0, 1] as [number, number] }
-    // Off the scene while receiving: a layer that needs a second condition beside its own opacity.
-    const offWhileRx = { value: 'radio.transmitting', input: [0, 1] as [number, number], output: [10000, 0] as [number, number] }
+    // Transmit is shown while the radio transmits and for a second after, by the seconds since it last
+    // did (0 while it does): receive is shown only once that second has passed. Read negated, so that
+    // receive is the bottom of the range, where a radio with no readings at all falls: unnegated, a
+    // pane with no radio would show the transmit meters, empty, as though on the air.
+    const since = 'radio.secondsSinceTransmit'
+    const afterTx = (receiving: number, transmitting: number) =>
+      ({ value: since, scale: -1, input: [-txLingerSeconds - .01, -txLingerSeconds] as [number, number], output: [receiving, transmitting] as [number, number] })
+    const rx = afterTx(1, 0), tx = afterTx(0, 1)
+    // Off the scene while receive shows: a layer that needs a second condition beside its own opacity.
+    const offWhileRx = afterTx(10000, 0)
     const track = mix(c.surface, c.outlineVariant, .4)
-    const frame = (ticks: number[], majors: number[], at: (v: number) => number) => `<path d="M0 ${bar + 2.5}H${meterWidth}" stroke="${c.onSurface}" stroke-width="1"/>` +
-      ticks.map(v => `<path d="M${Math.min(meterWidth - .5, Math.max(.5, at(v)))} ${bar + 2}v${majors.includes(v) ? 6 : 4}" stroke="${c.onSurface}" stroke-width="1"/>`).join('')
-    const labelLayers = (id: string, labels: [number, string][], at: (v: number) => number, opacity: typeof rx) => {
+    const frame = (fw: number, fb: number, ticks: number[], majors: number[], at: (v: number) => number, long = 6, short = 4) =>
+      `<path d="M0 ${fb + 2.5}H${fw}" stroke="${c.onSurface}" stroke-width="1"/>` +
+      ticks.map(v => `<path d="M${Math.min(fw - .5, Math.max(.5, at(v)))} ${fb + 2}v${majors.includes(v) ? long : short}" stroke="${c.onSurface}" stroke-width="1"/>`).join('')
+    // A label at either end of its bar keeps inside it, so it never reaches the bar beside.
+    const labelLayers = (id: string, labels: [number, string][], lx: number, lw: number, ly: number, at: (v: number) => number, opacity: typeof rx, size = 10) => {
       for (const [v, tick] of labels) {
-        layers.push({ id: `${id}-${tick}`, x: meterX + at(v) - 14, y: y + bar + 9, width: 28, height: 16, opacity,
-          text: { literal: tick, size: 10, color: c.onSurfaceVariant, align: 'center' } })
+        const x = at(v), align = x >= lw - 1 ? 'end' as const : x <= 1 ? 'start' as const : 'center' as const
+        layers.push({ id: `${id}-${tick}`, x: lx + (align === 'end' ? lw - 28 : align === 'start' ? 0 : x - 14), y: ly, width: 28, height: size + 6, opacity,
+          text: { literal: tick, size, color: c.onSurfaceVariant, align } })
       }
     }
     const numberText = { size: 10, fontFamily: label.fontFamily ?? undefined, fontWeight: 600, lineHeight: 1.2, color: c.onSurface }
@@ -600,51 +642,65 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     const rxTicks = sUnits
       ? [...Array.from({ length: 5 }, (_, i) => -121 + i * 12), ...Array.from({ length: 6 }, (_, i) => -63 + i * 10)]
       : Array.from({ length: 13 }, (_, i) => -130 + i * 10)
-    layers.push({ ...svg('rx-ramp', meterX, y + 2, meterWidth, bar,
+    layers.push({ ...svg('rx-ramp', meterX, ry + 2, meterWidth, bar,
       `<defs><linearGradient id="level" x1="0" x2="1" y1="0" y2="0"><stop offset=".5" stop-color="${c.positive}"/><stop offset=".5" stop-color="${c.warning}"/>` +
       `<stop offset=".8" stop-color="${c.warning}"/><stop offset=".8" stop-color="${c.danger}"/></linearGradient></defs><rect width="${meterWidth}" height="${bar}" fill="url(#level)"/>`), opacity: rx })
-    layers.push({ ...svg('rx-cover', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`),
+    layers.push({ ...svg('rx-cover', meterX, ry + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`),
       pivot: [1, .5], scaleX: { value: 'radio.signalDbm', input: [-130, -10], output: [1, 0] }, opacity: rx })
-    const since = 'radio.secondsSinceTransmit', average = 'radio.swrAverage'
-    const offWhileTx = { value: 'radio.transmitting', input: [0, 1] as [number, number], output: [0, 10000] as [number, number] }
-    const held = (seconds: number) => ({ value: since, input: [seconds, seconds + .01] as [number, number], output: [1, 0] as [number, number] })
+    const average = 'radio.swrAverage'
+    const offWhileTx = afterTx(0, 10000)
+    // A hold runs from when the transmit meters give way, a second after the radio unkeys.
+    const heldUntil = (millis: number) => txLingerSeconds + millis / 1000
+    const held = (millis: number) => ({ value: since, input: [heldUntil(millis), heldUntil(millis) + .01] as [number, number], output: [1, 0] as [number, number] })
     // While a transmission's SWR holds, it is all the meter shows: the receive level waits under the track.
-    layers.push({ ...svg('rx-hold-cover', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`),
-      translateY: offWhileTx, opacity: held((view.longSwrHold ? swrHighHoldMillis : swrHoldMillis) / 1000) })
-    layers.push({ ...svg('rx-frame', meterX, y, meterWidth, bar + 10, frame(rxTicks, rxLabels.map(([v]) => v), dbmAt)), opacity: rx })
-    labelLayers('rx-scale', rxLabels, dbmAt, rx)
+    layers.push({ ...svg('rx-hold-cover', meterX, ry + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`),
+      translateY: offWhileTx, opacity: held(view.longSwrHold ? swrHighHoldMillis : swrHoldMillis) })
+    layers.push({ ...svg('rx-frame', meterX, ry, meterWidth, bar + 10, frame(meterWidth, bar, rxTicks, rxLabels.map(([v]) => v), dbmAt)), opacity: rx })
+    labelLayers('rx-scale', rxLabels, meterX, meterWidth, ry + bar + 9, dbmAt, rx)
     // After a transmission its average SWR shows at the bar's right end — 3 seconds, 10 when it was
-    // over 2.0 — timed by the host, so it appears the moment the radio unkeys. The dBm and the receive
+    // over 2.0 — timed by the host, so it appears the moment the transmit meters give way. The dBm and the receive
     // level step aside meanwhile; the longer hold is known only here, so for that one the dBm waits for
     // the hold's render to clear.
     const above = (swr: number, shown: boolean) => ({ value: average, input: [swr, swr + .001] as [number, number], output: (shown ? [10000, 0] : [0, 10000]) as [number, number] })
     if (!view.longSwrHold) {
       layers.push({ id: 'receive-level', x: numberX, y: numberY, width: numberW, height: bar, opacity: rx,
-        translateX: { value: since, input: [swrHoldMillis / 1000, swrHoldMillis / 1000 + .01], output: [10000, 0] }, text: { ...numberText, value: 'radio.signalDbm', suffix: ' dBm' } })
+        translateX: { value: since, input: [heldUntil(swrHoldMillis), heldUntil(swrHoldMillis) + .01], output: [10000, 0] }, text: { ...numberText, value: 'radio.signalDbm', suffix: ' dBm' } })
     }
     const heldText = { ...numberText, value: average, prefix: 'SWR ', decimals: 1, color: swrColor, glow: swrGlow, align: 'end' as const }, warningText = { ...heldText, color: swrWarningColor, fontWeight: 700 }
-    layers.push({ id: 'swr-held', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHoldMillis / 1000), translateX: above(swrWarning, false), text: heldText })
-    layers.push({ id: 'swr-held-warning', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHoldMillis / 1000), translateX: above(swrWarning, true), text: warningText })
-    layers.push({ id: 'swr-held-long', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHighHoldMillis / 1000), translateX: above(swrHigh, true), text: warningText })
+    layers.push({ id: 'swr-held', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHoldMillis), translateX: above(swrWarning, false), text: heldText })
+    layers.push({ id: 'swr-held-warning', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHoldMillis), translateX: above(swrWarning, true), text: warningText })
+    layers.push({ id: 'swr-held-long', x: swrX, y: numberY, width: numberW, height: bar, translateY: offWhileTx, opacity: held(swrHighHoldMillis), translateX: above(swrHigh, true), text: warningText })
     scene.controls!.push({ id: 'meter-scale', label: t.meterScale, kind: 'button', x: numberX, y: numberY, width: numberW, height: bar, event: 'toggle-scale', opacity: rx })
     // The scale's own labels switch it too.
-    scene.controls!.push({ id: 'meter-scale-axis', label: t.meterScale, kind: 'button', x: meterX - 14, y: y + bar + 7, width: meterWidth + 28, height: 18, event: 'toggle-scale', opacity: rx })
+    scene.controls!.push({ id: 'meter-scale-axis', label: t.meterScale, kind: 'button', x: meterX - 14, y: ry + bar + 7, width: meterWidth + 28, height: 18, event: 'toggle-scale', opacity: rx })
 
-    // Transmitting: RF out against the radio's ceiling, and its SWR.
-    const maxWatts = r?.maxWatts ?? 100
-    const wattsAt = (v: number) => Math.max(0, Math.min(1, v / maxWatts)) * meterWidth
+    // Transmitting, two rows: RF out and the speech processor's compression, then SWR and ALC. RF out
+    // and SWR take 70% of the width, each read at its right end.
+    const gap = 8, mainWidth = Math.round((meterWidth - gap) * .7), sideWidth = meterWidth - gap - mainWidth, sideX = meterX + mainWidth + gap
+    const firstY = y, secondY = y + txRow + 2
+    const txNumber = { ...numberText, size: 9, lineHeight: 1, glow: swrGlow, align: 'end' as const }
+    /** A transmit bar from [min] to [max] of radio value [value], filled in [fill], its reading at its right end. */
+    function txMeter(id: string, mx: number, my: number, mw: number, value: string, min: number, max: number, ticks: number[], labels: [number, string][], fill: string, reading: Record<string, unknown>) {
+      const at = (v: number) => Math.max(0, Math.min(1, (v - min) / (max - min))) * mw
+      layers.push({ ...svg(`${id}-track`, mx, my + 2, mw, txBar, `<rect width="${mw}" height="${txBar}" fill="${track}"/>`), opacity: tx })
+      layers.push({ ...svg(`${id}-fill`, mx, my + 2, mw, txBar, `<rect width="${mw}" height="${txBar}" fill="${fill}"/>`),
+        pivot: [0, .5], scaleX: { value, input: [min, max], output: [0, 1] }, opacity: tx })
+      layers.push({ ...svg(`${id}-frame`, mx, my, mw, txBar + 8, frame(mw, txBar, ticks, labels.map(([v]) => v), at, 4, 3)), opacity: tx })
+      labelLayers(`${id}-scale`, labels, mx, mw, my + txBar + 7, at, tx, 9)
+      layers.push({ id: `${id}-reading`, x: mx + 2, y: my + 2, width: mw - 4, height: txBar, opacity: tx, text: { ...txNumber, value, ...reading } as NonNullable<SvgSceneLayer['text']> })
+    }
     const watts = (v: number) => `${Number(v.toFixed(v < 10 && v % 1 ? 1 : 0))}`
-    const txLabels: [number, string][] = [.25, .5, .75, 1].map(f => [f * maxWatts, f === 1 ? `${watts(maxWatts)} W` : watts(f * maxWatts)])
-    layers.push({ ...svg('tx-track', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${track}"/>`), opacity: tx })
-    layers.push({ ...svg('tx-fill', meterX, y + 2, meterWidth, bar, `<rect width="${meterWidth}" height="${bar}" fill="${c.danger}"/>`),
-      pivot: [0, .5], scaleX: { value: 'radio.powerOut', input: [0, maxWatts], output: [0, 1] }, opacity: tx })
-    layers.push({ ...svg('tx-frame', meterX, y, meterWidth, bar + 10, frame(Array.from({ length: 11 }, (_, i) => i * maxWatts / 10), txLabels.map(([v]) => v), wattsAt)), opacity: tx })
-    labelLayers('tx-scale', txLabels, wattsAt, tx)
-    layers.push({ id: 'tx-swr', x: swrX, y: numberY, width: numberW, height: bar, opacity: tx, text: { ...numberText, value: 'radio.swr', prefix: 'SWR ', decimals: 1, color: swrColor, glow: swrGlow, align: 'end' } })
-    // The same number in red over it, faded in above the warning level.
-    layers.push({ id: 'tx-swr-warning', x: swrX, y: numberY, width: numberW, height: bar, translateX: offWhileRx,
-      opacity: { value: 'radio.swr', input: [swrWarning, swrWarning + .001], output: [0, 1] },
-      text: { ...numberText, value: 'radio.swr', prefix: 'SWR ', decimals: 1, color: swrWarningColor, fontWeight: 700, glow: swrGlow, align: 'end' } })
+    txMeter('tx', meterX, firstY, mainWidth, 'radio.powerOut', 0, maxWatts, Array.from({ length: 11 }, (_, i) => i * maxWatts / 10),
+      [.25, .5, .75, 1].map(f => [f * maxWatts, f === 1 ? `${watts(maxWatts)} W` : watts(f * maxWatts)]), c.danger, { suffix: ' W', decimals: 0 })
+    txMeter('tx-comp', sideX, firstY, sideWidth, 'radio.compression', 0, 20, [0, 5, 10, 15, 20], [[10, t.compression]], c.primary, { suffix: ' dB', decimals: 0 })
+    txMeter('tx-swr', meterX, secondY, mainWidth, 'radio.swr', 1, 3, [1, 1.5, 2, 2.5, 3], [[1, '1'], [1.5, '1.5'], [2, '2'], [3, '3']], c.positive, { prefix: 'SWR ', decimals: 1 })
+    // Over the SWR bar and its reading, in the warning colour, faded in above the warning level.
+    const overWarning = { value: 'radio.swr', input: [swrWarning, swrWarning + .001] as [number, number], output: [0, 1] as [number, number] }
+    layers.push({ ...svg('tx-swr-warning-fill', meterX, secondY + 2, mainWidth, txBar, `<rect width="${mainWidth}" height="${txBar}" fill="${c.danger}"/>`),
+      pivot: [0, .5], scaleX: { value: 'radio.swr', input: [1, 3], output: [0, 1] }, translateX: offWhileRx, opacity: overWarning })
+    layers.push({ id: 'tx-swr-warning', x: meterX + 2, y: secondY + 2, width: mainWidth - 4, height: txBar, translateX: offWhileRx, opacity: overWarning,
+      text: { ...txNumber, value: 'radio.swr', prefix: 'SWR ', decimals: 1, color: swrWarningColor, fontWeight: 700 } })
+    txMeter('tx-alc', sideX, secondY, sideWidth, 'radio.alc', 0, 1, [0, .25, .5, .75, 1], [[.5, t.alc]], c.warning, { scale: 100, suffix: '%', decimals: 0 })
     y += meterHeight + 6
   }
   // Narrow: the pills and the passband box, in a row of their own above the panafall.

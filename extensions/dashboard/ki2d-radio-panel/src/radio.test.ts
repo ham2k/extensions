@@ -21,6 +21,13 @@ const environment: PanelEnvironment = {
 const now = Date.UTC(2026, 8, 17, 12)
 const args: PanelRenderArgs = { panelKey: 'front-face', operation: { grid: 'FN42' }, qsoCount: 0, config: {}, reason: 'initial', environment, clock: { nowMillis: now, realNowMillis: now } }
 const at = (millis: number): PanelRenderArgs => ({ ...args, clock: { nowMillis: millis, realNowMillis: millis } })
+/** A binding as the app evaluates it for [reading]: a missing one is the bottom of its range, whatever its `scale`. */
+const valueOf = (binding: unknown, reading: number | undefined) => {
+  const b = binding as { scale?: number; offset?: number; input: [number, number]; output: [number, number] }
+  const source = reading === undefined ? -Infinity : (reading + (b.offset ?? 0)) * (b.scale ?? 1)
+  const t = source === -Infinity ? 0 : Math.min(1, Math.max(0, (source - b.input[0]) / (b.input[1] - b.input[0])))
+  return b.output[0] + (b.output[1] - b.output[0]) * t
+}
 const ctx: HookContext = { online: true, locale: 'en', distanceUnits: 'kilometers' }
 
 const live: PanelRadioState = { id: 'rig-a', name: 'Test radio', status: 'connected', stale: false, problem: null, frequencyHz: 14074000, mode: 'USB', powerWatts: 5, transmitting: false, meters: {}, canTune: true }
@@ -146,7 +153,7 @@ test('the meters are bound to the host\'s live readings, not drawn from the last
   assert.equal(scene.layers.find(l => l.id === 'receive-level')?.text?.value, 'radio.signalDbm')
   assert.equal(scene.layers.find(l => l.id === 'rx-cover')?.scaleX?.value, 'radio.signalDbm')
   assert.deepEqual(scene.layers.find(l => l.id === 'tx-fill')?.scaleX, { value: 'radio.powerOut', input: [0, 10], output: [0, 1] })
-  assert.equal(scene.layers.find(l => l.id === 'tx-swr')?.text?.value, 'radio.swr')
+  assert.equal(scene.layers.find(l => l.id === 'tx-swr-reading')?.text?.value, 'radio.swr')
   assert.ok(!JSON.stringify(scene).includes('-93'))
 })
 
@@ -154,15 +161,20 @@ test('a bad match holds its SWR for ten seconds, and the dBm and receive level s
   let state: PanelRadioState = { ...live, lastTransmission: { swrAverage: 2.4, endedAtMillis: now - 5000 } }
   const panel = createRadioPanel(radioHost(() => state).host)
   const ids = async (millis = now) => sceneOf(await panel.render(at(millis), ctx)).layers.map(l => l.id)
-  const cover = async () => sceneOf(await panel.render(at(now), ctx)).layers.find(l => l.id === 'rx-hold-cover')!
+  // Held, at so many seconds since the radio unkeyed: a hold runs from when the transmit meters give
+  // way, a second after, or the second they linger eats into it.
+  const heldAt = async (since: number) => valueOf(sceneOf(await panel.render(at(now), ctx)).layers.find(l => l.id === 'rx-hold-cover')!.opacity, since)
   assert.ok(!(await ids()).includes('receive-level'))
   assert.ok((await ids()).includes('swr-held-long'))
-  assert.deepEqual((await cover()).opacity, { value: 'radio.secondsSinceTransmit', input: [10, 10.01], output: [1, 0] })
-  assert.ok((await ids(now + 5001)).includes('receive-level'))
+  assert.equal(await heldAt(10.9), 1)
+  assert.equal(await heldAt(11.1), 0)
+  assert.ok(!(await ids(now + 5001)).includes('receive-level'))
+  assert.ok((await ids(now + 6001)).includes('receive-level'))
   // At the warning level but under 2.0, the ordinary 3-second hold: the host times that one alone.
   state = { ...state, lastTransmission: { swrAverage: 1.9, endedAtMillis: now - 5000 } }
   assert.ok((await ids()).includes('receive-level'))
-  assert.deepEqual((await cover()).opacity, { value: 'radio.secondsSinceTransmit', input: [3, 3.01], output: [1, 0] })
+  assert.equal(await heldAt(3.9), 1)
+  assert.equal(await heldAt(4.1), 0)
 })
 
 test('the S-unit scale is the operator\'s choice per placement, and survives a restart', async () => {
@@ -427,4 +439,57 @@ test('the power pill offers steps that suit the radio\'s maximum, and picking on
   assert.deepEqual(commands, [{ id: 'rig-a', powerWatts: 50 }])
   // The pill shows the radio's report, which a radio rounds to its own steps, not the step picked.
   assert.equal(sceneOf(await panel.render(args, ctx)).layers.find(l => l.id === 'power')?.text?.literal, '5 W')
+})
+
+test('beside the passband box, four widths for the mode: the filter\'s own lit, each a button that sets it', async () => {
+  const state = { ...live, passband: { lowHz: 100, highHz: 2800 } }
+  const presets = (scene: SvgScene) => scene.controls!.filter(c => c.id.startsWith('passband-preset-')).map(c => c.event)
+  const scene = radioDocument(environment, state)
+  assert.deepEqual(presets(scene), ['width-1800', 'width-2400', 'width-2700', 'width-3000'])
+  // The lit one is the filter's width, so a glance says which preset the radio is on.
+  assert.equal(scene.layers.find(l => l.id === 'passband-preset-2')?.text?.fontWeight, 700)
+  assert.equal(scene.layers.find(l => l.id === 'passband-preset-1')?.text?.fontWeight, 400)
+  assert.deepEqual(presets(radioDocument(environment, { ...state, mode: 'CW', passband: { lowHz: -250, highHz: 250 } })), ['width-250', 'width-400', 'width-500', 'width-600'])
+  // Without the radio's own filter there is nothing to set a width from: shown, but no buttons.
+  const unknown = radioDocument(environment, live)
+  assert.deepEqual(presets(unknown), [])
+  assert.ok(unknown.layers.some(l => l.id === 'passband-preset-0'))
+  // A sideband keeps the edge nearest the carrier.
+  const { host, commands } = radioHost(() => state)
+  const panel = createRadioPanel(host)
+  await panel.render(args, ctx)
+  await panel.onEvent!(event('passband-preset-1', 'width-2400', 'activate'), ctx)
+  assert.deepEqual(commands.at(-1)?.passband, { lowHz: 100, highHz: 2500 })
+})
+
+test('transmitting, the meter is two rows in the receive bar\'s room: RF out and compression, then SWR and ALC', () => {
+  const scene = radioDocument(environment, { ...live, maxWatts: 100 })
+  const layer = (id: string) => scene.layers.find(l => l.id === id)!
+  const [power, comp, swr, alc] = ['tx-fill', 'tx-comp-fill', 'tx-swr-fill', 'tx-alc-fill'].map(layer)
+  assert.equal(power.y, comp.y)
+  assert.equal(swr.y, alc.y)
+  assert.ok(swr.y > power.y + power.height)
+  // RF out and SWR take 70% of the width beside the two narrower bars.
+  const whole = alc.x + alc.width - power.x
+  assert.ok(Math.abs(power.width / (whole - (comp.x - power.x - power.width)) - .7) < .01)
+  assert.equal(swr.width, power.width)
+  assert.deepEqual([power, comp, swr, alc].map(l => l.scaleX?.value), ['radio.powerOut', 'radio.compression', 'radio.swr', 'radio.alc'])
+  // Both rows end inside the room the receive bar has: keying never moves the panafall.
+  const rxBottom = Math.max(...scene.layers.filter(l => l.id.startsWith('rx-')).map(l => l.y + l.height))
+  const txBottom = Math.max(...scene.layers.filter(l => l.id.startsWith('tx-')).map(l => l.y + l.height))
+  const pan = scene.controls!.find(c => c.id === 'panadapter')!
+  assert.ok(txBottom <= pan.y! && rxBottom <= pan.y!)
+})
+
+test('the transmit meters stay up a second after the radio unkeys, receive waits for them, and with no radio the meter is receive\'s', () => {
+  // Bound to `radio.transmitting`, a short over's readings vanish the moment it ends, before they can be
+  // read. A pane with no radio has no seconds since a transmission at all, and read as the bottom of a
+  // range that counts them up, it would show empty transmit meters, as though on the air.
+  for (const [r, since, transmitting] of [[live, 0, 1], [live, .9, 1], [live, 1.5, 0], [null, undefined, 0]] as const) {
+    const scene = radioDocument(environment, r)
+    const opacity = (id: string) => valueOf(scene.layers.find(l => l.id === id)!.opacity, since)
+    assert.equal(opacity('tx-fill'), transmitting, `${since} seconds since`)
+    assert.equal(opacity('tx-alc-fill'), transmitting, `${since} seconds since`)
+    assert.equal(opacity('rx-ramp'), 1 - transmitting, `${since} seconds since`)
+  }
 })
