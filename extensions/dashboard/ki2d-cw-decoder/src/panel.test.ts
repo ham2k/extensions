@@ -15,13 +15,13 @@ import { test } from "node:test"
 
 import type { CandidateVerdict, ExchangeField, HookContext, JSONValue, LoggingDraft, LoggingSet, ModemHandle, PanelEnvironment, PanelSceneEvent } from "@ham2k/extension-sdk"
 
-import { createDecoder, type DecoderHost, paletteOf, type Shade } from "./panel.ts"
-import { COPY_KEPT, DecoderSession, LANE_QUIET_MILLIS } from "./session.ts"
+import { createDecoder, type DecoderHost, huesOf, paletteOf, type Shade } from "./panel.ts"
+import { COPY_KEPT, DecoderSession, LANES_MAX } from "./session.ts"
 
 /// A run's look: its weight, and its color where it has one.
 const lookOf = (run: { weight?: number; color?: string }) => ({ weight: run.weight, ...(run.color != null ? { color: run.color } : {}) })
 
-const ENV = { width: 400, height: 240, typography: {}, colors: { onSurface: "#000000", surface: "#ffffff", outlineVariant: "#cccccc" } } as unknown as PanelEnvironment
+const ENV = { width: 400, height: 240, typography: {}, colors: { onSurface: "#000000", surface: "#ffffff", outlineVariant: "#cccccc", "band.40m": "#1686F0", "band.12m": "#E69119" } } as unknown as PanelEnvironment
 const palette = paletteOf(ENV.colors)
 /// The look of a word drawn in `shade`, regular unless said.
 const shaded = (shade: Shade, weight = 400) => ({ weight, ...(palette(shade) != null ? { color: palette(shade) } : {}) })
@@ -67,7 +67,7 @@ class FakeModem {
     this.closed = true
   }
   /// The modem reading `text` from a stream, the first by default.
-  hear(text: string, options: { final?: boolean; at?: number; confidence?: number; streamId?: number; audioHz?: number; voice?: number } = {}) {
+  hear(text: string, options: { final?: boolean; at?: number; confidence?: number; streamId?: number; audioHz?: number; voice?: number; own?: boolean } = {}) {
     this.ontext!({
       streamId: options.streamId ?? 1,
       text,
@@ -76,6 +76,7 @@ class FakeModem {
       confidence: options.confidence,
       ...(options.audioHz != null ? { audioHz: options.audioHz } : {}),
       ...(options.voice != null ? { voice: options.voice } : {}),
+      ...(options.own === true ? { own: true } : {}),
     })
   }
 }
@@ -151,28 +152,39 @@ interface Run {
   weight?: number
   italic?: boolean
   color?: string
+  background?: string
   strikethrough?: boolean
+  style?: string
+  width?: number
 }
 
 interface Shown {
-  header: Run
+  pill: Run
   runs: Run[]
 }
 
-/// Each lane the pane shows, in its order: its header and its copy.
+/// Each message the transcript shows, oldest first: its pill and its copy.
 async function lanesOf(decoder: ReturnType<typeof createDecoder>, ctx: HookContext, config: Record<string, JSONValue> = {}, qsoCount = 0): Promise<Shown[]> {
   const content = (await decoder.render(args(config, qsoCount), ctx)) as {
     kind: string
     scene: { controls: { id: string; runs?: Run[] }[]; strings: Record<string, string> }
   }
   assert.equal(content.kind, "scene")
-  const controls = content.scene.controls
-  return controls
-    .filter((control) => control.id.startsWith("copy:"))
-    .map((copy) => ({ header: controls.find((control) => control.id === `head:${copy.id.slice(5)}`)!.runs![0], runs: copy.runs! }))
+  const copy = content.scene.controls.find((control) => control.id === "copy")
+  const shown: Shown[] = []
+  for (const run of copy?.runs ?? []) {
+    if (run.id?.startsWith("lane:")) shown.push({ pill: run, runs: [] })
+    else shown.at(-1)!.runs.push(run)
+  }
+  // The space after a pill and the line break before the next are the transcript's, not the copy's.
+  for (const message of shown) {
+    assert.equal(message.runs.shift()?.text, " ")
+    if (message !== shown.at(-1)) assert.equal(message.runs.pop()?.text, "\n")
+  }
+  return shown
 }
 
-/// Every lane's copy, one lane after another.
+/// Every message's copy, one after another.
 async function runsOf(decoder: ReturnType<typeof createDecoder>, ctx: HookContext, config: Record<string, JSONValue> = {}, qsoCount = 0) {
   return (await lanesOf(decoder, ctx, config, qsoCount)).flatMap((lane) => lane.runs)
 }
@@ -199,7 +211,9 @@ test("placed, it searches the chosen radio's passband, or reads at the pane's pi
   assert.equal(one.modems[0].searches, 0)
 })
 
-test("each station has its own lane, lowest pitch first, its header saying how it comes in", async () => {
+// The station is what the pill's color says: two stations side by side in
+// one color would read as one.
+test("each over is a message in the order it was read, its pill saying the station's pitch and speed in the station's own color", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   const modem = modems[0]
@@ -211,11 +225,28 @@ test("each station has its own lane, lowest pitch first, its header saying how i
   const lanes = await lanesOf(decoder, ctxWith(() => null))
   assert.deepEqual(
     lanes.map((lane) => textOf(lane.runs)),
-    ["W9XYZ K1ABC ", "CQ TEST K1ABC "],
+    ["CQ TEST K1ABC ", "W9XYZ K1ABC "],
   )
-  assert.equal(lanes[1].header.text, "720 Hz · 28 WPM · 14 dB")
+  assert.equal(lanes[0].pill.text, "720 Hz · 28 WPM")
+  assert.equal(lanes[1].pill.text, "610 Hz")
+  // One width for every pill, so each over's copy starts in the same place.
   assert.deepEqual(
-    lanes[1].header.menu?.map((item) => item.event),
+    lanes.map((lane) => [lane.pill.style, lane.pill.width]),
+    [
+      ["label", lanes[0].pill.width],
+      ["label", lanes[0].pill.width],
+    ],
+  )
+  assert.ok(lanes[0].pill.width! > 0)
+  assert.deepEqual(
+    lanes.map((lane) => [lane.pill.background, lane.pill.color]),
+    [
+      ["band.40m", "#FFFFFF"],
+      ["band.12m", "#000000"],
+    ],
+  )
+  assert.deepEqual(
+    lanes[0].pill.menu?.map((item) => item.event),
     ["follow"],
   )
 })
@@ -249,25 +280,87 @@ test("following a lane reads only its station, at its tone", async () => {
   await place(decoder)
   modems[0].hear("CQ TEST K1ABC ", { audioHz: 712.4 })
   const [lane] = await lanesOf(decoder, ctxWith(() => null))
-  const answer = await click(decoder, lane.header.id!, "follow")
+  const answer = await click(decoder, lane.pill.id!, "follow")
   assert.deepEqual(modems[0].tracks, [712])
   assert.deepEqual(answer.config, { listen: "pitch", pitch: 712 })
 })
 
-test("a station gone quiet keeps its lane a while, then loses it", async () => {
+// A quiet station's overs sit among the others' in the transcript: dropped
+// by time, they would leave a hole in the middle of it.
+test("a station gone quiet keeps its messages, until more have gone quiet than the pane keeps, the least lately heard going first", async () => {
   const { decoder, modems, clock } = harness()
   await place(decoder)
-  modems[0].onstream!({ id: 1, state: "locked", tracked: false, widthHz: 100 })
-  modems[0].hear("CQ TEST K1ABC ")
-  modems[0].onstream!({ id: 1, state: "lost", tracked: false, widthHz: 100 })
-  let lanes = await lanesOf(decoder, ctxWith(() => null))
-  assert.match(lanes[0].header.text, /gone quiet/)
-  clock.now += LANE_QUIET_MILLIS + 1
-  lanes = await lanesOf(decoder, ctxWith(() => null))
-  assert.deepEqual(lanes, [])
+  for (let id = 1; id <= LANES_MAX + 1; id++) {
+    modems[0].onstream!({ id, state: "locked", tracked: false, widthHz: 100 })
+    modems[0].hear(`W${id}XYZ `, { streamId: id, at: id })
+    clock.now += 1_000
+    // The first station is still sending: it is never the one dropped.
+    if (id > 1) modems[0].onstream!({ id, state: "lost", tracked: false, widthHz: 100 })
+  }
+  const lanes = await lanesOf(decoder, ctxWith(() => null))
+  assert.equal(lanes.length, LANES_MAX)
+  assert.deepEqual(
+    lanes.slice(0, 3).map((lane) => textOf(lane.runs)),
+    ["W1XYZ ", "W3XYZ ", "W4XYZ "],
+  )
   // A stream the modem numbers afresh is a new station, not the lost one.
-  modems[0].hear("W9XYZ ")
-  assert.equal(textOf(await runsOf(decoder, ctxWith(() => null))), "W9XYZ ")
+  modems[0].onstream!({ id: 2, state: "locked", tracked: false, widthHz: 100 })
+  modems[0].hear("W9XYZ ", { streamId: 2, at: 100 })
+  assert.equal(textOf((await lanesOf(decoder, ctxWith(() => null))).at(-1)!.runs), "W9XYZ ")
+})
+
+// Noise comes and goes all evening: counted against the most a pane keeps,
+// each burst of it would push a quiet station's messages out and show
+// nothing in their place.
+test("noise the pane does not show takes no station's place among those it keeps", async () => {
+  const { decoder, modems, clock } = harness()
+  await place(decoder)
+  for (let id = 1; id <= LANES_MAX; id++) {
+    modems[0].onstream!({ id, state: "locked", tracked: false, widthHz: 100 })
+    modems[0].hear(`W${id}XYZ `, { streamId: id, at: id })
+    clock.now += 1_000
+    modems[0].onstream!({ id, state: "lost", tracked: false, widthHz: 100 })
+  }
+  const stations = Array.from({ length: LANES_MAX }, (_, i) => `W${i + 1}XYZ `)
+  modems[0].onstream!({ id: 99, state: "locked", tracked: false, widthHz: 100, wpm: 22 })
+  modems[0].hear("EE TTT ", { streamId: 99, at: 99 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs)),
+    stations,
+  )
+  modems[0].onstream!({ id: 99, state: "lost", tracked: false, widthHz: 100 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs)),
+    stations,
+  )
+})
+
+// A contest QSO goes back and forth faster than the pause that ends an over:
+// added to the station's message from before, its reply sorts above the
+// answer it replies to. Noise between them takes no turn, or every burst of
+// it would cut a station's message in pieces.
+test("each station's turn is a message of its own in the order sent, however quick the exchange, and noise takes no turn", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("CQ TEST K1ABC ", { streamId: 1, at: 0 })
+  modems[0].hear("W9XYZ ", { streamId: 2, at: 3_000 })
+  modems[0].hear("W9XYZ ", { streamId: 1, at: 5_000 })
+  modems[0].hear("EE ", { streamId: 3, at: 5_500 })
+  modems[0].hear("5NN 5 ", { streamId: 1, at: 6_000 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs).trim()),
+    ["CQ TEST K1ABC", "W9XYZ", "W9XYZ 5NN 5"],
+  )
+})
+
+// The transcript is one radio's: what the operator sent on the other, left
+// in it, would sort among this radio's stations as though sent to them.
+test("switched to another radio, the pane shows none of what the operator sent on the first", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("TU 5NN 4 ", { own: true })
+  assert.equal((await lanesOf(decoder, ctxWith(() => null))).length, 1)
+  assert.deepEqual(await lanesOf(decoder, ctxWith(() => null), { radio: "B" }), [])
 })
 
 // Tuned away, the stations read are gone: their copy kept a minute would
@@ -372,22 +465,27 @@ test("text the modem may still read again shows in italics, and gives way to the
   assert.equal(textOf(runs), "CQ K1ABC ")
 })
 
-test("a pause between overs starts a new line", async () => {
+test("a pause between overs starts a new message, and another station's over read meanwhile shows between the two", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
   modems[0].hear("CQ K1ABC ", { at: 0 })
   modems[0].hear("TEST ", { at: 1_000 })
+  modems[0].hear("W9XYZ ", { at: 6_000, streamId: 2 })
   modems[0].hear("CQ K1ABC ", { at: 10_000 })
-  const runs = await runsOf(decoder, ctxWith(() => null))
-  assert.equal(textOf(runs), "CQ K1ABC TEST \nCQ K1ABC ")
+  const lanes = await lanesOf(decoder, ctxWith(() => null))
+  assert.deepEqual(
+    lanes.map((lane) => textOf(lane.runs)),
+    ["CQ K1ABC TEST ", "W9XYZ ", "CQ K1ABC "],
+  )
+  assert.equal(lanes[0].pill.background, lanes[2].pill.background, "one station, one color")
 })
 
 // A caller answering on the run station's pitch shares its stream, well
 // inside a pause: without the modem's word on who sent what, the two run
 // together on one line. A station the modem only thinks changed, sending on
 // at once, is one fist's slip: split off, its words would stand alone.
-test("another station taking its turn on a stream starts a new line, and one sending on at once does not", async () => {
+test("another station taking its turn on a stream starts a message in its own color, and one sending on at once does not", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100 })
@@ -398,8 +496,12 @@ test("another station taking its turn on a stream starts a new line, and one sen
   modems[0].hear("N0DEV", { at: 2_000, voice: 1 })
   modems[0].hear(" ", { at: 2_100, voice: 1 })
   modems[0].hear("N0DEV", { at: 2_400, voice: 0 })
-  const runs = await runsOf(decoder, ctxWith(() => null))
-  assert.equal(textOf(runs), "CQ K1ABC \nN0DEV N0DEV")
+  const lanes = await lanesOf(decoder, ctxWith(() => null))
+  assert.deepEqual(
+    lanes.map((lane) => textOf(lane.runs)),
+    ["CQ K1ABC ", "N0DEV N0DEV"],
+  )
+  assert.notEqual(lanes[0].pill.background, lanes[1].pill.background)
 })
 
 // The modem reads a word it was told to expect through a fist's slips, so
@@ -555,8 +657,8 @@ test("at pitch, a lane's menu goes back to every station, and says so in the pan
   modems[0].onstream!({ id: 1, state: "locked", tracked: true, widthHz: 100, audioHz: 650 })
   modems[0].hear("CQ K1ABC ")
   const [lane] = await lanesOf(decoder, ctxWith(() => null), { listen: "pitch", pitch: 650 })
-  assert.deepEqual(lane.header.menu?.map((item) => item.event), ["all"])
-  const answer = await click(decoder, lane.header.id!, "all")
+  assert.deepEqual(lane.pill.menu?.map((item) => item.event), ["all"])
+  const answer = await click(decoder, lane.pill.id!, "all")
   assert.equal(modems[0].searches, 1)
   assert.deepEqual(answer.config, { listen: "all" })
 })
@@ -572,7 +674,7 @@ test("Clear sits in the pane's top right corner, over the copy, and is the last 
   const clear = controls.at(-1)!
   assert.equal(clear.id, "clear")
   assert.equal(clear.x! + clear.width!, ENV.width - 8)
-  const copy = controls.find((control) => control.id.startsWith("copy:"))!
+  const copy = controls.find((control) => control.id === "copy")!
   assert.ok(clear.y! < copy.y! && clear.y! + clear.height! > copy.y!, "it overlaps the copy's top")
 })
 
@@ -626,21 +728,109 @@ test("a call's menu says how sure the modem is of it, first", async () => {
   await click(decoder, run.id!, "sure")
 })
 
-test("each station's header has a hairline under it, in the theme's divider color", async () => {
+// Noise and key clicks read as runs of single elements: shown, they fill
+// the transcript with stations that are not there.
+test("a stream of nothing but dits, dahs and unsure marks is not shown, and is dropped once gone quiet", async () => {
   const { decoder, modems } = harness()
   await place(decoder)
-  modems[0].hear("CQ K1ABC ", { audioHz: 610 })
-  modems[0].hear("W9XYZ ", { streamId: 2, audioHz: 720 })
-  const content = (await decoder.render(args(), ctxWith(() => null))) as {
-    scene: { layers: { id: string; y: number; svg?: string }[]; controls: { id: string; y?: number; height?: number }[] }
+  modems[0].onstream!({ id: 1, state: "locked", tracked: false, widthHz: 100, wpm: 22 })
+  modems[0].hear("EE TTT E?E <HH>I5 *S ", { streamId: 1 })
+  modems[0].onstream!({ id: 2, state: "locked", tracked: false, widthHz: 100, wpm: 22 })
+  modems[0].hear("DE TU ", { streamId: 2 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs)),
+    ["DE TU "],
+  )
+  modems[0].onstream!({ id: 1, state: "lost", tracked: false, widthHz: 100 })
+  await lanesOf(decoder, ctxWith(() => null))
+  assert.equal(decoder.sessions.get("pane-1")!.session.lanes.length, 1)
+})
+
+// The decoder keys noise at its fastest: at that speed real letters come
+// out of it too, so only what a station sends in a contact shows it is one.
+test("a fast stream shows only once it sends a call, and then with all it sent", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].onstream!({ id: 1, state: "locked", tracked: false, widthHz: 100, wpm: 60 })
+  modems[0].hear("RI DV5 ", { streamId: 1 })
+  assert.deepEqual(await lanesOf(decoder, ctxWith(() => null)), [])
+  modems[0].hear("K1ABC ", { streamId: 1 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs)),
+    ["RI DV5 K1ABC "],
+  )
+})
+
+// The operator's sidetone is read on the stream of the station they work,
+// at their pitch: merged into its copy, the operator's own call and report
+// read as that station's, and the station's answer runs on after them.
+test("what the operator sends is their own message under their call, and the station's answer after it is a message of its own", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("CQ TEST W9XYZ ", { at: 0, audioHz: 600 })
+  modems[0].ontext!({ streamId: 1, text: "N0DEV ", final: true, timeMillis: 1_000, wpm: 30, own: true } as never)
+  modems[0].hear("N0DEV 5NN 5 ", { at: 2_000, audioHz: 600 })
+  modems[0].hear("TU 5NN 4 ", { at: 3_000, own: true })
+  const content = (await decoder.render({ ...args(), operation: { uuid: "op-1", stationCall: "N0DEV" } }, ctxWith(() => null))) as {
+    scene: { controls: { id: string; runs?: Run[] }[] }
   }
-  const { layers, controls } = content.scene
-  assert.equal(layers.length, 2)
-  for (const layer of layers) {
-    const key = layer.id.slice(5)
-    const head = controls.find((control) => control.id === `head:${key}`)!
-    const copy = controls.find((control) => control.id === `copy:${key}`)!
-    assert.ok(layer.y >= head.y! + head.height! && layer.y < copy.y!, "between the header and the copy")
-    assert.match(layer.svg!, /fill="#cccccc"/)
+  const messages: { pill: Run; runs: Run[] }[] = []
+  for (const run of content.scene.controls.find((control) => control.id === "copy")!.runs!) {
+    if (run.id?.startsWith("lane:")) messages.push({ pill: run, runs: [] })
+    else messages.at(-1)!.runs.push(run)
   }
+  assert.deepEqual(
+    messages.map(({ pill, runs }) => [pill.text.trim().replace(/\u00a0/g, ""), textOf(runs).trim()]),
+    [
+      ["600 Hz", "CQ TEST W9XYZ"],
+      ["N0DEV · 30 WPM", "N0DEV"],
+      ["600 Hz", "N0DEV 5NN 5"],
+      ["N0DEV · 30 WPM", "TU 5NN 4"],
+    ],
+  )
+  assert.equal(messages[1].pill.background, "onSurfaceVariant")
+  // The operator's own call is no station's to click into the log.
+  assert.ok(messages[1].runs.every((run) => run.event == null))
+})
+
+// A color that moved from one station to another as others come and go
+// would make a station read as someone else mid-QSO.
+test("a station keeps its color while it shows, and a new one takes a color no station shown holds", () => {
+  const hues = new Map<string, number>()
+  assert.deepEqual([...huesOf(["1/-", "2/-", "3/-"], hues)], [["1/-", 0], ["2/-", 1], ["3/-", 2]])
+  assert.deepEqual([...huesOf(["2/-", "3/-", "4/-"], hues)], [["2/-", 1], ["3/-", 2], ["4/-", 0]])
+})
+
+// The pending text reads apart from the over before it after a pause: kept
+// in that over, it would jump to a message of its own once final.
+test("text still being read after a pause shows as a message of its own", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  modems[0].hear("CQ K1ABC ", { at: 0 })
+  modems[0].hear("W9X", { at: 8_000, final: false })
+  const lanes = await lanesOf(decoder, ctxWith(() => null))
+  assert.deepEqual(
+    lanes.map((lane) => textOf(lane.runs)),
+    ["CQ K1ABC ", "W9X"],
+  )
+  modems[0].hear("W9XYZ ", { at: 8_500 })
+  assert.deepEqual(
+    (await lanesOf(decoder, ctxWith(() => null))).map((lane) => textOf(lane.runs)),
+    ["CQ K1ABC ", "W9XYZ "],
+  )
+})
+
+// One rich text control takes 2,000 runs and 20,000 characters: past that
+// the app refuses the scene, and the pane shows nothing at all.
+test("the transcript leaves out its oldest messages past what one control holds, and keeps the newest", async () => {
+  const { decoder, modems } = harness()
+  await place(decoder)
+  const over = "CQ TEST K1ABC ".repeat(200)
+  for (let id = 1; id <= 10; id++) modems[0].hear(over + `S${id} `, { streamId: id, at: id, confidence: 0.6 })
+  const content = (await decoder.render(args(), ctxWith(() => null))) as { scene: { controls: { id: string; runs?: Run[] }[] } }
+  const runs = content.scene.controls.find((control) => control.id === "copy")!.runs!
+  assert.ok(runs.length <= 2_000, `${runs.length} runs`)
+  assert.ok(textOf(runs).length <= 20_000, `${textOf(runs).length} characters`)
+  assert.ok(textOf(runs).endsWith("S10 "))
+  assert.ok(!textOf(runs).includes("S1 "))
 })

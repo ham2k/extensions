@@ -9,7 +9,6 @@
   "status": "Status",
   "listening": "Listening at {{hz}} Hz",
   "speed": "{{wpm}} WPM",
-  "snr": "{{db}} dB",
   "pitchHz": "{{hz}} Hz",
   "noAudio": "The radio’s audio does not reach this device",
   "dataOff": "The radio’s Data is set to None",
@@ -22,7 +21,6 @@
   "listenPitch": "At pitch",
   "listeningAll": "Listening for every station in the passband",
   "station": "Station",
-  "quiet": "gone quiet",
   "follow": "Read only this station",
   "takenSearching": "Another pane has the decoder reading every station. Click to read at your pitch again.",
   "takenTracking": "Another pane has the decoder reading one station. Click to read every station again.",
@@ -35,5 +33,6 @@
   "wpm": "Expected speed (WPM)",
   "wpmDescription": "The speed most stations key at: 28 for a contest, about 20 for everyday operating. The decoder leans on it until it has heard a station long enough to read its own speed, so noise is not read at wild speeds. A station faster or slower still reads right.",
   "sensitivity": "Sensitivity",
-  "sensitivityDb": "{{db}} dB over the noise"
+  "sensitivityDb": "{{db}} dB over the noise",
+  "you": "You"
 }

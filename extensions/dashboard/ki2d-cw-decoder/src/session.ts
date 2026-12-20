@@ -26,12 +26,20 @@ export const OVER_GAP_MILLIS = 5_000
 /// long: one that answers at once reads on, its words not split off alone.
 export const VOICE_GAP_MILLIS = 1_500
 
-/// How long a station the modem no longer reads keeps its lane: long enough
-/// to click its call or exchange after it has gone quiet.
-export const LANE_QUIET_MILLIS = 60_000
+/// At most this many lanes: the four a search reads, and those gone quiet
+/// whose overs the transcript still shows, the least lately heard dropped
+/// first. A quiet lane dropped by time would take its overs out of the
+/// middle of the transcript.
+export const LANES_MAX = 16
 
-/// At most this many lanes: the four a search reads, and a couple gone quiet.
-export const LANES_MAX = 6
+/// Letters that are one to four of the same element, or the fewest of them,
+/// what noise and key clicks read as.
+export const NOISE_LETTERS = /^[EISH5TMO0]*$/
+
+/// Whether a word is made only of [NOISE_LETTERS], unsure marks and prosigns.
+export function isNoiseWord(word: string): boolean {
+  return NOISE_LETTERS.test(word.toUpperCase().replace(/<[A-Z]*>|[*?]/g, ""))
+}
 
 export const PITCH_RANGE = { low: 300, high: 1_200 }
 export const DEFAULT_PITCH = 600
@@ -66,6 +74,17 @@ export interface SessionHost {
   now(): number
 }
 
+/// Where one over starts in its lane's copy, when the modem read its first
+/// piece (on the modem's clock, which every lane shares), the station that
+/// sent it, and its station's tone and speed as it was last read.
+export interface Over {
+  from: number
+  timeMillis: number
+  voice?: number
+  audioHz?: number
+  wpm?: number
+}
+
 /// One station's copy.
 export class Lane {
   /// The pane's own name for the lane: a stream's id is the modem's, and a
@@ -86,14 +105,27 @@ export class Lane {
   base = 0
   /// What the modem has read since, and may still read differently.
   pending = ""
+  /// Every over still in `copy`, oldest first.
+  overs: Over[] = []
+  /// The over the pending text would start, read apart from the last.
+  pendingOver: Over | null = null
   private confidences: { from: number; to: number; confidence: number }[] = []
   private lastMillis: number | null = null
   private lastVoice: number | undefined
 
-  constructor(key: number, stream: number, heardAt: number) {
+  /// The next piece of copy starts an over of its own: another side of
+  /// the QSO has sent since this lane's last.
+  private interrupted = false
+
+  constructor(key: number, stream: number | null, heardAt: number) {
     this.key = key
     this.stream = stream
     this.heardAt = heardAt
+  }
+
+  /// Another side has sent: what this lane reads next is a new over.
+  interrupt(): void {
+    if (this.copy !== "") this.interrupted = true
   }
 
   get text(): string {
@@ -103,13 +135,43 @@ export class Lane {
   /// A final piece of copy, on a new line after a pause, or when another
   /// station on the stream sent it (`voice`, the modem's tell of which).
   hear(text: string, timeMillis: number, confidence: number | undefined, voice?: number): void {
+    const started = this.pendingOver
     this.pending = ""
-    const gap = this.lastMillis != null ? timeMillis - this.lastMillis : 0
-    const apart =
-      gap > OVER_GAP_MILLIS || (gap > VOICE_GAP_MILLIS && voice != null && this.lastVoice != null && voice !== this.lastVoice && text.trim() !== "")
+    this.pendingOver = null
+    const apart = this.apart(text, timeMillis, voice) && (text.trim() !== "" || !this.interrupted)
+    if (text.trim() !== "") this.interrupted = false
     this.lastMillis = timeMillis
     if (voice != null && text.trim() !== "") this.lastVoice = voice
-    this.append(apart && this.copy !== "" && !this.copy.endsWith("\n") ? `\n${text.trimStart()}` : text, confidence)
+    const piece = apart && this.copy !== "" && !this.copy.endsWith("\n") ? `\n${text.trimStart()}` : text
+    const from = this.base + this.copy.length + (piece.startsWith("\n") ? 1 : 0)
+    if ((apart || this.overs.length === 0) && this.overs.at(-1)?.from !== from) this.overs.push({ ...started, from, timeMillis: started?.timeMillis ?? timeMillis })
+    this.note(this.overs.at(-1), text, voice)
+    this.append(piece, confidence)
+  }
+
+  /// Text the modem may still read differently, after the copy: in an over
+  /// of its own when it would start one.
+  pend(text: string, timeMillis: number, voice?: number): void {
+    this.pending = text
+    const apart = this.overs.length === 0 || (this.copy !== "" && !this.copy.endsWith("\n") && this.apart(text, timeMillis, voice))
+    this.pendingOver = apart ? { ...this.pendingOver, from: this.base + this.copy.length, timeMillis: this.pendingOver?.timeMillis ?? timeMillis } : null
+    this.note(this.pendingOver ?? this.overs.at(-1), text, voice)
+  }
+
+  /// Whether `text` reads apart from the copy before it: after a pause, or
+  /// from another station on the stream once it has paused a moment.
+  private apart(text: string, timeMillis: number, voice: number | undefined): boolean {
+    const gap = this.lastMillis != null ? timeMillis - this.lastMillis : 0
+    return this.interrupted || gap > OVER_GAP_MILLIS || (gap > VOICE_GAP_MILLIS && voice != null && this.lastVoice != null && voice !== this.lastVoice && text.trim() !== "")
+  }
+
+  /// The over's station, as its first piece with any says, and the lane's
+  /// figures as they are now.
+  private note(over: Over | undefined, text: string, voice: number | undefined): void {
+    if (over == null) return
+    if (over.voice == null && voice != null && text.trim() !== "") over.voice = voice
+    if (this.audioHz != null) over.audioHz = this.audioHz
+    if (this.wpm != null) over.wpm = this.wpm
   }
 
   /// The modem's confidence in the copy from `at` for `length` characters:
@@ -134,6 +196,8 @@ export class Lane {
     this.copy = this.copy.slice(cut)
     this.base += cut
     this.confidences = this.confidences.filter((piece) => piece.to > this.base)
+    // An over whose next one starts inside what is kept still shows its end.
+    while (this.overs.length > 1 && this.overs[1].from <= this.base) this.overs.shift()
   }
 }
 
@@ -150,6 +214,12 @@ export class DecoderSession {
 
   /// Every station's copy, oldest lane first.
   lanes: Lane[] = []
+  /// What the operator sent, read in the radio's sidetone or monitor: each
+  /// transmission an over of its own, and the stations' copy after it in
+  /// overs of their own, as the QSO takes turns.
+  own: Lane | null = null
+  /// The stream the operator's pending text came on.
+  private ownPendingStream: number | null = null
   /// Each stream the modem reads now: its lane, once it has sent text,
   /// whether it is tracked, and what the modem last said of it.
   private streams = new Map<number, { lane: Lane | null; tracked: boolean; figures?: Figures }>()
@@ -198,6 +268,27 @@ export class DecoderSession {
       const known = this.streams.get(text.streamId)
       // At pitch, a search another pane started is not this pane's copy.
       if (this.listen === "pitch" && known?.tracked !== true) return
+      const voice = (text as { voice?: number }).voice
+      if ((text as { own?: boolean }).own === true) {
+        // What the station's lane still held pending was this, read again as the operator's.
+        if (known?.lane != null) {
+          known.lane.pending = ""
+          known.lane.pendingOver = null
+        }
+        const own = (this.own ??= new Lane(0, null, this.host.now()))
+        if (text.final && text.text.trim() !== "") for (const other of this.lanes) other.interrupt()
+        own.heardAt = this.host.now()
+        Object.assign(own, figures(text))
+        this.ownPendingStream = text.final ? null : text.streamId
+        if (text.final) own.hear(text.text, text.timeMillis, text.confidence)
+        else own.pend(text.text, text.timeMillis)
+        return
+      }
+      if (this.own != null && this.ownPendingStream === text.streamId) {
+        this.own.pending = ""
+        this.own.pendingOver = null
+        this.ownPendingStream = null
+      }
       let lane = known?.lane ?? null
       if (lane == null) {
         lane = new Lane(this.nextKey++, text.streamId, this.host.now())
@@ -205,10 +296,16 @@ export class DecoderSession {
         this.lanes.push(lane)
         this.streams.set(text.streamId, { lane, tracked: known?.tracked ?? false })
       }
+      // A word from one side ends every other side's over, so the transcript keeps the turns in the
+      // order they were sent. Noise does not take a turn: its dits would cut every station short.
+      if (text.final && text.text.split(/\s+/).some((word) => word !== "" && !isNoiseWord(word))) {
+        this.own?.interrupt()
+        for (const other of this.lanes) if (other !== lane) other.interrupt()
+      }
       lane.heardAt = this.host.now()
       Object.assign(lane, figures(text))
-      if (text.final) lane.hear(text.text, text.timeMillis, text.confidence, (text as { voice?: number }).voice)
-      else lane.pending = text.text
+      if (text.final) lane.hear(text.text, text.timeMillis, text.confidence, voice)
+      else lane.pend(text.text, text.timeMillis, voice)
     }
     handle.onerror = (event) => {
       if (this.handle === handle) this.error = event.message
@@ -304,28 +401,37 @@ export class DecoderSession {
     if (radio === this.radio && this.handle != null) return
     this.radio = radio
     this.lanes = []
+    // The operator's copy from the other radio is not theirs on this one.
+    this.own = null
+    this.ownPendingStream = null
     this.open()
   }
 
   /// Drops every lane's copy; the stations still read start lanes afresh.
   clear(): void {
     this.lanes = []
+    this.own = null
     for (const known of this.streams.values()) known.lane = null
   }
 
-  /// The lanes to show, lowest pitch first, after dropping those gone quiet
-  /// too long, and the quietest past the most a pane shows.
-  shown(): Lane[] {
-    const now = this.host.now()
-    let kept = this.lanes.filter((lane) => lane.stream != null || now - lane.heardAt < LANE_QUIET_MILLIS)
-    if (kept.length > LANES_MAX) {
-      const quietest = [...kept].sort((a, b) => Number(a.stream != null) - Number(b.stream != null) || a.heardAt - b.heardAt)
-      const dropped = new Set(quietest.slice(0, kept.length - LANES_MAX))
+  /// The lanes to show, oldest first. Those [hidden] (judged noise) are
+  /// left out, and dropped once quiet, since they never will be anything
+  /// else; of the rest, past the most a pane keeps, the least lately heard
+  /// of those gone quiet are dropped. Hidden lanes do not count towards the
+  /// most: counted, every burst of noise would push a station's messages out.
+  shown(hidden: ReadonlySet<Lane> = new Set()): Lane[] {
+    let kept = this.lanes.filter((lane) => !(hidden.has(lane) && lane.stream == null))
+    const showing = kept.filter((lane) => !hidden.has(lane))
+    if (showing.length > LANES_MAX) {
+      const quietest = showing.filter((lane) => lane.stream == null).sort((a, b) => a.heardAt - b.heardAt)
+      const dropped = new Set(quietest.slice(0, showing.length - LANES_MAX))
       kept = kept.filter((lane) => !dropped.has(lane))
     }
     this.lanes = kept
-    return [...kept].sort((a, b) => (a.audioHz ?? Number.POSITIVE_INFINITY) - (b.audioHz ?? Number.POSITIVE_INFINITY) || a.key - b.key)
+    return kept.filter((lane) => !hidden.has(lane))
   }
+
+
 
   lane(key: number): Lane | undefined {
     return this.lanes.find((lane) => lane.key === key)
