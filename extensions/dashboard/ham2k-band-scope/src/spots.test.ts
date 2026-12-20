@@ -19,7 +19,7 @@ import { annotationsFor } from "../../../spots/ham2k-band-plan/src/plan.ts"
 import { createBandScope, type BandScopeHost } from "./band-scope.ts"
 import { contrast } from "@ham2k/lib-panel-themes"
 import { instrumentColors, scopePalette } from "./palette.ts"
-import { noteSpots, scopeSpots, spotMarks, type ScopeSpot } from "./spots.ts"
+import { laneHeight, noteSpots, scopeSpots, spotMarks, type ScopeSpot } from "./spots.ts"
 
 const palette = scopePalette(instrumentColors)
 
@@ -196,6 +196,18 @@ test("the spots' lanes take the room from their level up to the dial's label, wh
   await event({ action: "scope:k4", gesture: "floor", value: 0 })
   await event({ action: "scope:k4", gesture: "range", value: 160 })
   assert.ok((await lanes()) > before)
+})
+
+test("a crowd of spots stays under the dial's label though the noise is drawn 10 dB higher than guessed", async () => {
+  // Counted with the noise where the app usually draws it, a radio whose noise sits higher stacks the
+  // top lanes into the tuned frequency's label.
+  const { render } = harness(Array.from({ length: 40 }, (_, i) => spot(`K${i}AB`, 14030 + i * 0.02)))
+  // At the noise itself, so the spectrum has room for several lanes.
+  const scope = await render({ plan: "none", spotLevel: 0 })
+  const top = Math.max(...scope.annotations!.filter((a) => !a.collapsed).map((a) => a.offset as number)) + laneHeight - 3
+  const spectrum = (environment.height - 26) * 0.4
+  const spotsAt = ((10 + 10 - (scope.floor as number)) / 80) * spectrum
+  assert.ok(spectrum - (spotsAt + top) >= 26, `the top lane ends ${spectrum - (spotsAt + top)} px under the spectrum's top`)
 })
 
 test("spots stand where the settings put them over the noise, 30 dB by default, on any radio's scale; on the waterfall only where there is no spectrum", async () => {

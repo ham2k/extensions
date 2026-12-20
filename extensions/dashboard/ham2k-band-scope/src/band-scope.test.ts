@@ -288,7 +288,7 @@ test("each logical radio draws its own scope and passband, with the levels dragg
   assert.deepEqual([main.display, main.floor, main.waterfallSpeed], ["spectrum", 3, 10])
   assert.deepEqual([sub.display, sub.floor, sub.waterfallSpeed], ["spectrum", -5, 25])
   assert.ok(sub.center?.spectrum)
-  assert.deepEqual(sub.overlays, [{ from: 300, to: 2400, spectrum: { fill: "#262EC5F0", color: "#992EC5F0" } }])
+  assert.deepEqual(sub.overlays, [{ from: 300, to: 2400, spectrum: { fill: "#472EC5F0", color: "#D92EC5F0" } }])
   radios[1] = { ...radios[1], canTune: false, frequencyHz: null, passband: null }
   const unavailable = byId(scene(radios[0], { selection: "both" }, radios), key("k4/sub", "spectrum"))
   assert.deepEqual(unavailable.center, {})
@@ -592,4 +592,14 @@ test("a speed the radio could not be sent goes out again on the next render", as
       { id: "k4", selection: "k4", speed: "fast" },
     ],
   )
+})
+
+test("with spectrum and waterfall, the axis has a gap of its own between them; with one, it lies over the picture", () => {
+  const scale = (display: string) => byId(scene(radio(), { settings: settingsFrom({ display }) }), "spectrum").scale as { over?: string; gap?: number }
+  // Laid over the waterfall's head, the axis hides its newest rows: the ones a signal just keyed shows on.
+  assert.equal(scale("both").over, undefined)
+  assert.equal(scale("both").gap, 26)
+  // With one part a gap would only take its room.
+  assert.equal(scale("waterfall").over, "waterfall")
+  assert.equal(scale("spectrum").over, "waterfall")
 })

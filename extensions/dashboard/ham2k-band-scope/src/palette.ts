@@ -119,7 +119,7 @@ export function scopePalette(app: ThemeColors, colors: ScopeColors = "standard")
     grid: c.outlineVariant,
     scale: { background: c.surfaceContainer, border: c.outlineVariant, ink: c.onSurfaceVariant },
     trace: { line: trace, fill: alpha(trace, 0.55), fillBottom: alpha(trace, 0.12) },
-    tuned: { line: tuned, passband: alpha(tuned, 0.15), passbandEdge: alpha(tuned, 0.6) },
+    tuned: { line: tuned, passband: alpha(tuned, 0.28), passbandEdge: alpha(tuned, 0.85) },
     waterfall: waterfallColors(c, hue),
     spots: { important: c.important, self: c.self, worked: c.worked, plain: c.onSurface, box: alpha(c.surface, 0.7), leader: c.onSurfaceVariant },
     plan: {

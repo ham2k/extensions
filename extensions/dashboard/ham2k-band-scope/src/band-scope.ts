@@ -453,11 +453,12 @@ function radioScene(
     fillColorBottom: palette.trace.fillBottom,
     gridColor: palette.grid,
     gridDashed: true,
-    // Both axes lie over the picture, which keeps all its room: the frequency axis, the strip a
-    // drag zooms on, across the waterfall's head, and the levels down the right, styled alike.
+    // The frequency axis, the strip a drag zooms on: with both parts, in a gap of its own between
+    // them, since laid over the waterfall's head it hides the newest rows; with one, over the
+    // picture, which keeps all its room. The levels lie over the picture down the right, styled alike.
     scale: {
-      over: "waterfall",
-      gap: 26,
+      ...(settings.display === "both" ? {} : { over: "waterfall" as const }),
+      gap: axisGap,
       background: palette.scale.background,
       borderTop: { color: palette.scale.border, width: 1 },
       borderBottom: { color: palette.scale.border, width: 1 },
@@ -609,7 +610,7 @@ function sweepWidth(radio: PanelRadioState): number | undefined {
   return sp?.spanHz ? sp.spanHz * 2 : undefined
 }
 
-/** The axis's depth over the picture, as `radioScene` draws it. */
+/** The axis's depth, between the parts or over the picture, as `radioScene` draws it. */
 const axisGap = 26
 
 /** Room at the spectrum's top for the dial's own label. */
@@ -622,6 +623,12 @@ const dialLabel = 26
  */
 const noiseOverFloorDb = 10,
   displayRangeDb = 80
+
+/**
+ * How much higher than that guess the noise is allowed to sit when the spots' lanes are counted:
+ * counted at the guess, a noise drawn higher stacks the top lanes into the dial's label.
+ */
+const noiseSlackDb = 10
 
 /**
  * The waterfall's floor over the spectrum's at a waterfall reference of 0: 5 dB under the noise,
@@ -675,13 +682,14 @@ async function marksFor(
   const spots = [...(settings.notes ? noteSpots(said) : []), ...scopeSpots(board, nowMillis)]
   if (!spots.length) return { marks: { annotations: [], layers: plan }, spots: [] }
   const labels = planRows[settings.plan] * planRow
-  // The axis lies over the waterfall's head, and over the spectrum's foot only where there is no
-  // waterfall; with no spectrum, the plan's labels hang under it.
+  // With both parts the axis sits between them, over neither; with one, it lies over its edge, and
+  // with no spectrum the plan's labels hang under it.
   const clear = settings.display === "both" ? 0 : axisGap + (part === "waterfall" ? labels : 0)
-  const spectrumHeight = settings.display === "both" ? height * (view.split ?? 0.4) : height
-  // From the spots' level up to just under the dial's label, or the plan's.
+  const spectrumHeight = settings.display === "both" ? (height - axisGap) * (view.split ?? 0.4) : height
+  // From the spots' level up to just under the dial's label, or the plan's, with the noise taken
+  // to sit higher than the guess.
   const floor = view.floor ?? settings.floor
-  const spotsUp = Math.min(1, Math.max(0, (noiseOverFloorDb - floor + settings.spotLevel) / (view.range ?? displayRangeDb)))
+  const spotsUp = Math.min(1, Math.max(0, (noiseOverFloorDb + noiseSlackDb - floor + settings.spotLevel) / (view.range ?? displayRangeDb)))
   const room = part === "spectrum" ? spectrumHeight * (1 - spotsUp) - Math.max(dialLabel, labels) : height - clear
   const { annotations, layers } = spotMarks(spots, {
     hzPerPx,
