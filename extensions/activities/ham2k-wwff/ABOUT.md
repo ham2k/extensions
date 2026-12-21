@@ -2,7 +2,7 @@ Operate from nature parks and protected areas around the world, or hunt the oper
 
 ## Activate
 
-Pick the park you're in from the parks near you, or search by name or reference. Log 44 contacts for a full activation, spot yourself on WWFF straight from the app, and export your log.
+Pick the park you're in from the parks near you, or search by name or reference. Log 44 contacts for a full activation, spot yourself on WWFF straight from the app, and export a log named and laid out the way WWFF asks, ready to send to your national log manager.
 
 ## Hunt
 

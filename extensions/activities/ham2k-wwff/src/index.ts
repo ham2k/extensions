@@ -9,7 +9,6 @@
 // own API key, which ships in this bundle as a constant (see WWFF_API_KEY).
 
 import {
-  activityExportHook,
   activityScorer,
   contestScorer,
   defineExtension,
@@ -36,6 +35,7 @@ import { locationToGrid6 } from "@ham2k/lib-geo-tools"
 import { DXCC_BY_CODE } from "@ham2k/lib-dxcc-data"
 
 import { tFor } from "./i18n.ts"
+import { wwffActivationExportHook } from "./export.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
 
@@ -338,7 +338,7 @@ defineExtension({
       key: manifest.key,
     })
     registerHook('export', {
-      hook: activityExportHook({ key: manifest.key, label: 'WWFF', activationType: ACTIVATION_TYPE, icon: manifest.icon }),
+      hook: wwffActivationExportHook({ key: manifest.key, label: 'WWFF', activationType: ACTIVATION_TYPE, icon: manifest.icon }),
       key: manifest.key,
     })
     // The chaser side: every reference hunted, across the whole log — a
