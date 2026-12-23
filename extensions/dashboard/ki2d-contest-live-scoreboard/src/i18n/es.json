@@ -52,5 +52,8 @@
   "passwordLabel": "Contraseña",
   "passwordPostface": "Registra tu indicativo en contestonlinescore.com para obtener una.",
   "passwordMissing": "Ingresa tu contraseña.",
-  "passwordSaved": "Guardada. El primer puntaje publicado la comprueba."
+  "passwordSaved": "Guardada. El primer puntaje publicado la comprueba.",
+  "openBoard": "Abrir este marcador en contestonlinescore.com",
+  "categoryLabel": "Categoría: {{category}}",
+  "categoryMine": "Tu categoría"
 }

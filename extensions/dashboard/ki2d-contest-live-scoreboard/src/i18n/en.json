@@ -52,5 +52,8 @@
   "passwordAction": "Enter your password",
   "passwordPostface": "Register your callsign on contestonlinescore.com to get one.",
   "passwordMissing": "Enter your password.",
-  "passwordSaved": "Saved. The first score posted checks it."
+  "passwordSaved": "Saved. The first score posted checks it.",
+  "openBoard": "Open this scoreboard on contestonlinescore.com",
+  "categoryLabel": "Category: {{category}}",
+  "categoryMine": "Your category"
 }

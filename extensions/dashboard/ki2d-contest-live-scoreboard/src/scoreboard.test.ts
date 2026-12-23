@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { candidateOrder, contestIdFromInput, neighborhood, parseBoard, parseContestRules, rulesFor, sameContest } from "./scoreboard.ts"
+import { boardUrl, candidateOrder, categoryView, contestIdFromInput, neighborhood, parseBoard, parseContestRules, rulesFor, sameContest } from "./scoreboard.ts"
 
 /// A board page cut to the shape contestonlinescore.com serves: the picker,
 /// the tool links naming the contest, and a table per category whose header
@@ -103,6 +103,28 @@ test("a station not on the board sees the top of the first category", () => {
   assert.equal(view.at, -1)
   assert.equal(view.rows.length, 9)
   assert.equal(view.rows[0].rank, "1")
+})
+
+test("a category picked shows its own rows, around the station only when it is in it", () => {
+  // The menu picks another category to watch: its rows, not the station's
+  // own category with a new title, and never the station's place in a
+  // category it is not in.
+  const board = parseBoard(page(20, { second: true }))
+  const other = categoryView(board, "W10X", "SO-ALL HP CW")!
+  assert.equal(other.category.title, "SO-ALL HP CW")
+  assert.equal(other.at, -1)
+  assert.deepEqual(other.rows.map((row) => row.call).slice(0, 2), ["K1A", "K2X"])
+  const own = categoryView(board, "W10X", "SO-ALL LP CW")!
+  assert.equal(own.at, 4)
+  // A category the board no longer has gives way to the station's own,
+  // rather than to an empty pane.
+  assert.equal(categoryView(board, "W10X", "M/S HP")!.category.title, "SO-ALL LP CW")
+  assert.equal(categoryView(board, "W10X", undefined)!.category.title, "SO-ALL LP CW")
+})
+
+test("the board's page is the scoreboard named by its contest_id", () => {
+  assert.equal(boardUrl("547"), "https://contestonlinescore.com/scoreboard/?contest_id=547")
+  assert.equal(contestIdFromInput(boardUrl("547")), "547", "the link reads back as the same board")
 })
 
 test("the contest list gives the board's spelling and multiplier types", () => {

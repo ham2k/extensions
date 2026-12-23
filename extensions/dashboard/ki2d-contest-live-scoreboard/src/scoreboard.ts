@@ -207,6 +207,20 @@ export function neighborhood(board: Board, call: string, above = 4, below = 4): 
   return first ? { category: first, rows: first.rows.slice(0, size), at: -1 } : undefined
 }
 
+/// The category titled [title], its top rows, or the rows around the
+/// station when it is in it; the station's own (`neighborhood`) when the
+/// board has no category by that title any more.
+export function categoryView(board: Board, call: string, title: string | undefined, above = 4, below = 4): Neighborhood | undefined {
+  const category = title ? board.categories.find((each) => each.title === title) : undefined
+  if (!category) return neighborhood(board, call, above, below)
+  return neighborhood({ ...board, categories: [category] }, call, above, below)
+}
+
+/// A board's page on the site.
+export function boardUrl(contestId: string): string {
+  return `${SITE}/scoreboard/?contest_id=${encodeURIComponent(contestId)}`
+}
+
 /// What `/settings/` says of one contest: its Cabrillo id as the board writes
 /// it, and the type of each multiplier it counts.
 export interface ContestRules {

@@ -39,6 +39,8 @@ import type {
   PanelDescriptor,
   PanelHook,
   PanelRenderArgs,
+  PanelSceneEvent,
+  PanelSceneEventResult,
 } from "@ham2k/extension-sdk"
 
 import { panelTheme, themeColors, themeField } from "@ham2k/lib-panel-themes"
@@ -51,7 +53,7 @@ import { DEFAULT_INTERVAL, LIVE_WITHIN_MS, Live, POST_INTERVALS, attemptOf, cont
 import type { ContestRef, PostState } from "./live.ts"
 import { FALLBACK_COLORS, FALLBACK_ENVIRONMENT, scoreboardScene } from "./scene.ts"
 import type { SceneContent, SceneEnvironment } from "./scene.ts"
-import { contestIdFromInput, neighborhood } from "./scoreboard.ts"
+import { boardUrl, categoryView, contestIdFromInput, neighborhood } from "./scoreboard.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
 
@@ -213,6 +215,12 @@ interface Placement {
   contest?: ContestRef
   boardInput: string
   named?: string
+  /// The category the operator picked from the pane's menu, and the board it
+  /// was picked on; empty for their own.
+  category: string
+  categoryBoard: string
+  /// The board the pane shows, once it is known: where its title links to.
+  boardId?: string
   cabrilloId?: string
   exportError?: string
   environment: SceneEnvironment
@@ -239,27 +247,43 @@ function compose(p: Placement): SceneContent {
     if (found.kind === "missing") return { message: t("boardNotFound", { contest: p.cabrilloId }), status }
     boardId = found.id
   }
+  p.boardId = boardId
   const board = live.boardNow(boardId)
   if (board.kind === "loading") return { message: t("boardLoading"), status }
   if (board.kind === "failed") return { message: t("boardFailed", { message: board.message }), status }
   const title = board.board.contestName ?? t("panelTitle")
   // The whole category: the scene keeps as many rows as the pane has room
-  // for, the station's in the middle.
-  const view = neighborhood(board.board, p.call, Infinity, Infinity)
+  // for, the station's in the middle. A category picked that the board no
+  // longer has gives way to the station's own.
+  // A pick holds only on the board it was made on: another contest's board
+  // may name a category alike.
+  const pick = p.category && p.categoryBoard === boardId ? p.category : undefined
+  const view = categoryView(board.board, p.call, pick, Infinity, Infinity)
+  // Whether the station is anywhere on the board, whichever category is shown.
+  const onBoard = (neighborhood(board.board, p.call, 0, 0)?.at ?? -1) >= 0
   // The corner says what posting has to say, unless it is posting: then that
   // the board could not be read again, and since when; then that the call is
-  // not on it, the rows shown being the top of the first category.
+  // not on it, in any category.
   const posting = post.kind === "posted" || post.kind === "posting"
   const corner = !posting
     ? status
     : board.stale
       ? { text: t("statusBoardStale", { time: hhmm(board.stale.since) }), alert: true }
-      : view && view.at < 0
+      : view && !onBoard
         ? { text: t("statusCallMissing", { call: p.call || "—" }), alert: false }
         : status
-  if (!view) return { title, message: t("boardEmpty"), status: corner }
+  const links = {
+    openLabel: t("openBoard"),
+    categories: {
+      titles: board.board.categories.map((each) => each.title),
+      mine: t("categoryMine"),
+      label: view ? t("categoryLabel", { category: view.category.title }) : t("categoryMine"),
+    },
+  }
+  if (!view) return { title, ...links, message: t("boardEmpty"), status: corner }
   return {
     title,
+    ...links,
     category: view.category.title,
     view,
     columns: { call: t("colCall"), score: t("colScore"), qsos: t("colQsos"), last: t("colLast") },
@@ -285,7 +309,15 @@ live.onChange = () => {
     try {
       const scene = scoreboardScene(compose(placement), placement.environment, placement.colors, placement.ownRowBand)
       // A placement showing another scene by now is drawn again whole by the app.
-      host.updateScene(instanceId, [{ set: ["layers"], value: scene.layers as unknown as JSONValue }]).catch(failed)
+      // The controls go with the layers: the title's link and the category's
+      // menu sit over text that moves, and a scene drawn before the board
+      // arrived has neither.
+      host
+        .updateScene(instanceId, [
+          { set: ["layers"], value: scene.layers as unknown as JSONValue },
+          { set: ["controls"], value: (scene.controls ?? []) as unknown as JSONValue },
+        ])
+        .catch(failed)
     } catch (error) {
       failed(error)
     }
@@ -474,6 +506,8 @@ export const ScoreboardPanel: PanelHook = {
         description: t("panelDescription"),
         icon: manifest.icon,
         on: ["tick:60", "operation"],
+        // The category picked from the pane's menu, and the board it was picked on.
+        config: ["category", "categoryBoard"],
         form: [
           { type: "field", fieldType: "text", key: "board", label: t("boardLabel"), description: t("boardDescription") },
           themeField(ctx.locale),
@@ -515,6 +549,8 @@ export const ScoreboardPanel: PanelHook = {
       contest,
       boardInput,
       named,
+      category: str(args.config?.category),
+      categoryBoard: str(args.config?.categoryBoard),
       cabrilloId,
       exportError,
       environment: (args.environment as SceneEnvironment | undefined) ?? FALLBACK_ENVIRONMENT,
@@ -529,6 +565,37 @@ export const ScoreboardPanel: PanelHook = {
     await settle(deadline - Date.now())
     return { kind: "scene", scene: scoreboardScene(compose(placement), placement.environment, placement.colors, placement.ownRowBand) }
   },
+
+  /// The title opens the board's page; the category's menu picks the
+  /// category the pane shows, kept with the placement.
+  async onEvent(args: PanelRenderArgs & { event: PanelSceneEvent }): Promise<PanelSceneEventResult> {
+    const { action } = args.event
+    const boardId = shownBoard(args)
+    if (action === "open") {
+      if (!boardId) throw new Error("the pane has no scoreboard to open")
+      return { values: {}, openUrl: boardUrl(boardId) }
+    }
+    if (action === "category") return { values: {}, config: { category: "", categoryBoard: "" } }
+    if (action.startsWith("category:")) {
+      if (!boardId) throw new Error("the pane has no scoreboard to pick a category on")
+      return { values: {}, config: { category: action.slice("category:".length), categoryBoard: boardId } }
+    }
+    throw new Error(`no action named ${action}`)
+  },
+}
+
+/// The board a pane shows: the one it last drew, the one its settings name,
+/// or the one found for the operation's contest.
+function shownBoard(args: PanelRenderArgs): string | undefined {
+  const drawn = args.instanceId ? placements.get(args.instanceId)?.placement.boardId : undefined
+  if (drawn) return drawn
+  const named = contestIdFromInput(str(args.config?.board))
+  if (named) return named
+  const contest = contestRefOf(args.operation)
+  const uuid = str(args.operation.uuid)
+  const cabrilloId = contest && uuid ? logHeaders.get(uuid, args.operation, contest)?.cabrilloId : undefined
+  const found = cabrilloId ? live.foundNow(cabrilloId) : undefined
+  return found?.kind === "found" ? found.id : undefined
 }
 
 /// The contest's name as the operation shows it: the label its ref was

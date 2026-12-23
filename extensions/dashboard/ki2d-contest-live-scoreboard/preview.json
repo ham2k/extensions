@@ -8,6 +8,8 @@
     { "label": "dark app", "app": "dark" },
     { "label": "light theme, dark app", "config": { "board": "4", "theme": "light" }, "app": "dark" },
     { "label": "not on the board", "operation": { "stationCall": "KI2D" } },
+    { "label": "another category picked", "config": { "board": "4", "category": "SO-ALL LP CW", "categoryBoard": "4" } },
+    { "label": "a category picked on another board", "config": { "board": "4", "category": "SO-ALL LP CW", "categoryBoard": "99" } },
     { "label": "multi-op category", "config": { "board": "104" }, "operation": { "stationCall": "N3RD" } },
     { "label": "multi-op, teal", "config": { "board": "104", "theme": "teal" }, "operation": { "stationCall": "N3RD" } },
     { "label": "narrow", "width": 240 },

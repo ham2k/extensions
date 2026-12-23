@@ -152,3 +152,48 @@ test("a tall pane shows as many rows as fit, and no more than the scene can take
   const huge = scoreboardScene({ title: "CQ WW CW", view: wideBoard, columns, status }, { ...FALLBACK_ENVIRONMENT, width: 1600, height: 5000 }, FALLBACK_COLORS)
   assert.ok(huge.layers.length <= 512, `${huge.layers.length} layers with ${labels.length} multiplier columns`)
 })
+
+test("the title opens the board, and the category opens a menu of the board's categories", () => {
+  const content = {
+    title: "CQ WW CW",
+    category: "SO-ALL HP CW",
+    openLabel: "Open this scoreboard",
+    categories: { titles: ["SO-ALL HP CW", "SO-ALL LP CW"], mine: "Your category", label: "Category" },
+    view: view(4),
+    columns,
+    status,
+  }
+  const scene = scoreboardScene(content, { ...FALLBACK_ENVIRONMENT, width: 400, height: 320 }, FALLBACK_COLORS)
+  const open = scene.controls!.find((control) => control.id === "open")!
+  assert.equal(open.event, "open")
+  const title = scene.layers.find((layer) => layer.id === "title")!
+  assert.equal(open.x, title.x, "the link sits over the title")
+  const menu = scene.controls!.find((control) => control.id === "category")!
+  assert.equal(menu.event, undefined, "a click opens the menu rather than sending an event")
+  // The first item goes back to the operator's own category; the others name one each.
+  assert.deepEqual(menu.menu, [
+    { label: "Your category", event: "category" },
+    { label: "SO-ALL HP CW", event: "category:SO-ALL HP CW" },
+    { label: "SO-ALL LP CW", event: "category:SO-ALL LP CW" },
+  ])
+  const category = scene.layers.find((layer) => layer.id === "category")!
+  assert.equal(menu.x, category.x)
+  assert.ok(scene.layers.some((layer) => layer.id === "category-arrow" && layer.icon?.name === "menu-down"), "an arrow says the category opens a menu")
+
+  // A board with one category has nothing to pick.
+  const single = scoreboardScene({ ...content, categories: { ...content.categories, titles: ["SO-ALL HP CW"] } }, { ...FALLBACK_ENVIRONMENT, width: 400, height: 320 }, FALLBACK_COLORS)
+  assert.equal(single.controls!.find((control) => control.id === "category"), undefined)
+  assert.equal(single.layers.find((layer) => layer.id === "category-arrow"), undefined)
+})
+
+test("a board with more categories than a menu holds keeps the operator's own first", () => {
+  const titles = Array.from({ length: 40 }, (_, i) => `CAT ${i + 1}`)
+  const scene = scoreboardScene(
+    { title: "CQ WW CW", category: "CAT 1", categories: { titles, mine: "Your category", label: "Category" }, view: view(4), columns, status },
+    { ...FALLBACK_ENVIRONMENT, width: 400, height: 320 },
+    FALLBACK_COLORS,
+  )
+  const menu = scene.controls!.find((control) => control.id === "category")!.menu!
+  assert.equal(menu.length, 32, "the app refuses a menu over 32 items")
+  assert.equal(menu[0].event, "category")
+})

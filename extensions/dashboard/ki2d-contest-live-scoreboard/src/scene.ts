@@ -11,7 +11,7 @@
 // middle where the board's ends allow, and the top ones when the operator is
 // not on the board.
 
-import type { PanelEnvironment, PanelScene, PanelSceneLayer } from "@ham2k/extension-sdk"
+import type { PanelEnvironment, PanelScene, PanelSceneControl, PanelSceneLayer } from "@ham2k/extension-sdk"
 import { themePalette } from "@ham2k/lib-panel-themes"
 import type { PanelColors } from "@ham2k/lib-panel-themes"
 
@@ -36,6 +36,11 @@ export interface SceneContent {
   /// The contest's name, and the category shown, after it.
   title?: string
   category?: string
+  /// The accessible name of the title, which opens the board's page.
+  openLabel?: string
+  /// The board's categories, for a menu on the category, and what its
+  /// first item, back to the operator's own, and the menu itself are called.
+  categories?: { titles: string[]; mine: string; label: string }
   /// The stations around the operator's, with the column titles.
   view?: Neighborhood
   columns?: { call: string; score: string; qsos: string; last: string }
@@ -52,6 +57,9 @@ const PAD = 8
 /// per column, and the title, status and header take the rest.
 const MOST_ROWS = 50
 const MOST_LAYERS = 512
+/// The app's limit on a menu's items: the operator's own category, then
+/// the board's.
+const MOST_MENU_ITEMS = 32
 const LAYERS_BESIDE_ROWS = 32
 const GAP = 10
 /// How much of the primary color the operator's row takes as a band.
@@ -159,6 +167,7 @@ export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c:
   const labelLine = Math.ceil(scaled(label) * 1.35)
   const inner = Math.max(40, width - 2 * PAD)
 
+  const controls: PanelSceneControl[] = []
   const layers: PanelSceneLayer[] = [{ id: "background", x: 0, y: 0, width, height, svg: svg(width, height, `<rect width="${width}" height="${height}" fill="${c.surface}"/>`) }]
   const text = (id: string, x: number, y: number, w: number, h: number, literal: string, role: Role, options: { color: string; bold?: boolean; align?: Align }) => {
     layers.push({
@@ -187,13 +196,39 @@ export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c:
   }
   const beside = inner - (status ? statusWidth + GAP : 0)
   if (content.title) {
+    const titleWidth = Math.min(beside, textWidth(content.title, scaled(body), true))
     text("title", PAD, y, beside, bodyLine, content.title, body, { color: c.onSurface, bold: true })
+    if (content.openLabel) controls.push({ id: "open", kind: "button", label: content.openLabel, event: "open", x: PAD, y, width: titleWidth, height: bodyLine })
     if (content.category) {
-      const after = textWidth(content.title, scaled(body), true) + Math.ceil(scaled(body) * 0.26)
-      if (after + textWidth(content.category, scaled(body)) <= beside) text("category", PAD + after, y, beside - after, bodyLine, content.category, body, { color: c.onSurface })
-      else {
+      // With a menu, a drop-down arrow follows the category, and a click on
+      // either opens the menu.
+      const choices = content.categories && content.categories.titles.length > 1 ? content.categories : undefined
+      const arrow = choices ? Math.ceil(scaled(body) * 1.1) : 0
+      const after = titleWidth + Math.ceil(scaled(body) * 0.26)
+      let x = PAD + after
+      let room = beside - after
+      if (after + textWidth(content.category, scaled(body)) + arrow > beside) {
         y += bodyLine
-        text("category", PAD, y, inner, bodyLine, content.category, body, { color: c.onSurface })
+        x = PAD
+        room = inner
+      }
+      const categoryWidth = Math.min(room - arrow, textWidth(content.category, scaled(body)))
+      text("category", x, y, room - arrow, bodyLine, content.category, body, { color: c.onSurface })
+      if (choices) {
+        layers.push({ id: "category-arrow", x: x + categoryWidth, y, width: arrow, height: bodyLine, icon: { name: "menu-down", color: c.onSurfaceVariant } })
+        controls.push({
+          id: "category",
+          kind: "button",
+          label: choices.label,
+          x,
+          y,
+          width: categoryWidth + arrow,
+          height: bodyLine,
+          menu: [
+            { label: choices.mine, event: "category" },
+            ...choices.titles.slice(0, MOST_MENU_ITEMS - 1).map((title) => ({ label: title, event: `category:${title}` })),
+          ],
+        })
       }
     }
   }
@@ -209,7 +244,7 @@ export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c:
 
   if (content.message || !content.view || !content.columns) {
     paragraph("message", y, content.message ?? "", body, bodyLine, c.onSurface, Math.max(1, Math.floor(room / bodyLine)))
-    return { version: 1, width, height, values: {}, layers, controls: [] }
+    return { version: 1, width, height, values: {}, layers, controls }
   }
 
   // The table: a header row, then the rows that fit.
@@ -286,5 +321,5 @@ export function scoreboardScene(content: SceneContent, env: SceneEnvironment, c:
     })
   })
   layers.splice(1, 0, { id: "table", x: 0, y: 0, width, height, svg: svg(width, height, art) })
-  return { version: 1, width, height, values: {}, layers, controls: [] }
+  return { version: 1, width, height, values: {}, layers, controls }
 }
