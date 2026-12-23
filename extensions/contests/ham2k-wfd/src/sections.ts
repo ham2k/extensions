@@ -20,12 +20,14 @@
 // version of this comment claimed it had, which was wrong and is the sort of
 // claim that stops the next reader looking.
 //
-// One correction against app-polo, on Sebastian's reading of the rules: it
-// lists `YT` as a RAC section, which RAC has indeed added — but FIELD DAY still
-// counts Yukon inside `TER`, so YT is not a valid exchange here and is not
-// listed. 14 RAC sections, not 15.
+// Yukon is where this copy and `fd`'s differ. RAC made it a section of its own,
+// `YT`, in July 2025, and Winter Field Day takes the sections "as designated by"
+// ARRL and RAC, its resources page naming YT as valid. ARRL Field Day still
+// counts Yukon inside `TER`, so `fd` does not list it. 15 RAC sections here,
+// 14 there.
 
 import { annotateCallAgainstCountryFile } from "@ham2k/extension-sdk"
+import { SECTION_ROWS } from "@ham2k/lib-contest-summary"
 
 /// The 71 ARRL sections, code to full name.
 export const ARRL_SECTIONS: Record<string, string> = {
@@ -102,15 +104,9 @@ export const ARRL_SECTIONS: Record<string, string> = {
   WY: "Wyoming",
 }
 
-/// The 14 RAC sections Field Day uses, tallied separately from ARRL's — as are
-/// `MX` and `DX`.
-///
-/// RAC has since made Yukon (`YT`) a section of its own, but FIELD DAY still
-/// counts it inside `TER`, so a Yukon station sends TER here and `YT` is not a
-/// valid exchange. app-polo lists YT and is wrong for this purpose; the rest of
-/// this file always agreed with Field Day — `PREFIX_TO_LOCATION` maps VY1 to
-/// `TER`, and neither the abbreviation nor the call-area table ever had a YT
-/// row — so removing it is what makes the file self-consistent.
+/// The 15 RAC sections, tallied separately from ARRL's — as are `MX` and `DX`.
+/// `TER` is what is left of the territories without Yukon: the Northwest
+/// Territories and Nunavut.
 export const RAC_SECTIONS: Record<string, string> = {
   AB: "Alberta",
   BC: "British Columbia",
@@ -126,11 +122,18 @@ export const RAC_SECTIONS: Record<string, string> = {
   QC: "Quebec",
   SK: "Saskatchewan",
   TER: "Territories",
+  YT: "Yukon",
 }
 
 /// Every valid section: both tables and nothing else. `MX` and `DX` are valid
 /// exchanges but are not sections.
 export const ALL_SECTIONS: Record<string, string> = { ...ARRL_SECTIONS, ...RAC_SECTIONS }
+
+/// The score panel's checklist: the contest sections every ARRL event shows,
+/// and `YT` at the end of Canada's row.
+export const WFD_SECTION_ROWS = SECTION_ROWS.map(
+  ([label, codes]) => [label, label === 'VE' ? [...codes, 'YT'] : codes] as const,
+)
 
 /// Shorter names for the score panel, where the full name does not fit.
 export const ABBREVIATED_SECTION_NAMES: Record<string, string> = {
@@ -219,12 +222,13 @@ export const ABBREVIATED_SECTION_NAMES: Record<string, string> = {
   QC: "Quebec",
   SK: "Saskatchewan",
   TER: "Territories",
+  YT: "Yukon",
 }
 
 /// The US call area a section sits in, for ranking a guess: a W1 is far
 /// likelier to be in EMA than in SDG.
 ///
-/// NOT `Record<string, number>` — the thirteen Canadian sections carry the
+/// NOT `Record<string, number>` — the fifteen Canadian sections carry the
 /// STRING 'Canada', having no US call area. Typing it as numbers compiled them
 /// into bare identifiers, which only `shared/` joining the typecheck caught.
 export const CALL_AREA_FOR_SECTION: Record<string, number | string> = {
@@ -312,6 +316,7 @@ export const CALL_AREA_FOR_SECTION: Record<string, number | string> = {
   QC: "Canada",
   SK: "Canada",
   TER: "Canada",
+  YT: "Canada",
 }
 
 /// Callsign prefixes that name their section outright — the territories and
@@ -348,7 +353,7 @@ export const PREFIX_TO_LOCATION: Record<string, string> = {
   VO1: "NL",
   VO2: "NL",
   VY0: "TER",
-  VY1: "TER",
+  VY1: "YT",
   VY2: "PE",
   XE: "MX",
 }
@@ -358,7 +363,7 @@ export const PREFIX_TO_LOCATION: Record<string, string> = {
 /// province's (`CT`, `OH`, `AB`, `QC`) is absent, answered by the code itself.
 ///
 /// DUPLICATED from `lib-qso-party`'s table, on purpose (see the top of this
-/// file). `PR` and `VI` are in no state, and `TER` spans three territories, so
+/// file). `PR` and `VI` are in no state, and `TER` spans two territories, so
 /// none of them is here: they fill nothing (see `stateForSection`).
 export const STATE_FOR_SECTION: Record<string, string> = {
   EB: "CA", EMA: "MA", ENY: "NY", EPA: "PA", EWA: "WA", GH: "ON", LAX: "CA",
@@ -369,7 +374,7 @@ export const STATE_FOR_SECTION: Record<string, string> = {
 }
 
 /// The sections that place a station in no one state or province: Puerto Rico
-/// and the Virgin Islands are in none, and Territories is Yukon, the Northwest
+/// and the Virgin Islands are in none, and Territories is the Northwest
 /// Territories or Nunavut, with nothing to say which.
 const NO_STATE_SECTIONS = new Set(['PR', 'VI', 'TER'])
 

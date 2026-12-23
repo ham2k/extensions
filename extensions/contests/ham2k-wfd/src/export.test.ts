@@ -16,6 +16,9 @@
 import { beforeEach, test } from "node:test"
 import assert from "node:assert/strict"
 
+import { prepareExportOption, resolveExportSettings } from "@ham2k/extension-sdk"
+import type { ExportOption, ExportTypeDefinition, JSONValue } from "@ham2k/extension-sdk"
+
 import { loadExtension } from "./sdkGapTesting.ts"
 import manifest from "../manifest.json" with { type: "json" }
 
@@ -84,14 +87,34 @@ test("the ADIF export delegates once, to the core exporter alone, as this contes
   assert.equal(call.args.exportType, 'adif')
   // Without it the core asks every program's adifFields hook for the file.
   assert.equal(call.args.mainHandler, manifest.key)
-    // The contest awards a satellite bonus, so the satellite extension's
-    // PROP_MODE/SAT_NAME ride along — by its CATALOG key: a listed key that
-    // matches no extension contributes nothing, silently. Nothing else is
-    // listed, so a park's MY_SIG cannot reach a contest log.
+    // A satellite contact earns no credit, so the satellite extension's
+    // PROP_MODE/SAT_NAME ride along to tell it from a direct one — by its
+    // CATALOG key: a listed key that matches no extension contributes nothing,
+    // silently. Nothing else is listed, so a park's MY_SIG cannot reach a
+    // contest log.
   assert.deepEqual(call.args.includeFieldsFrom, ['ham2k-satellites'])
 
   assert.equal(result.content, '<CALL:4>W0AW <EOR>')
-  assert.match(result.filename, /\.adi$/)
+  assert.equal(result.filename, 'N0DEV.adi')
+})
+
+test("the file is named for the event callsign, whatever the operator's templates say", async () => {
+  // "Name the file your event callsign.adi". The app names it from the type's
+  // template, never from the hook's own `filename`, so a check of the result
+  // alone passes while the operator gets "2027-01-23 WFD N0DEV".
+  const [type] = (await contest.runHook('export', 'getExportTypes', {})) as ExportTypeDefinition[]
+  const theirs = { otherFilenameTemplate: '{{ op.date }} mine', otherCompactFilenameTemplate: 'mine-{{ op.dateCompact }}' }
+  const nameFor = async (stationCall: string, compact: boolean) => {
+    const operation = { ...OPERATION, stationCall } as unknown as Record<string, JSONValue>
+    const [option] = (await contest.runHook('export', 'suggestExportOptions', { operation, qsos: QSOS })) as ExportOption[]
+    return prepareExportOption({ ...option, exportSettings: resolveExportSettings(type, theirs) }, operation, QSOS, compact).filename
+  }
+  for (const compact of [false, true]) {
+    assert.equal(await nameFor('N0DEV', compact), 'N0DEV.adi')
+    // A slash is a folder to some file systems.
+    assert.equal(await nameFor('N0DEV/M', compact), 'N0DEV-M.adi')
+    assert.equal(await nameFor('', compact), 'WFD.adi')
+  }
 })
 
 test("the private-data choice reaches the core exporter either way", async () => {

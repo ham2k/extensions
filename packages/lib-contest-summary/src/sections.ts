@@ -11,7 +11,8 @@
 //
 // The 85 sections of the ARRL's contest list (contests.arrl.org/contestmultipliers.php):
 // 71 US and 14 Canadian. Yukon, the Northwest Territories and Nunavut are one
-// section, `TER`; RAC's newer `YT` is not on the contest list.
+// section, `TER`; RAC's newer `YT` is not on the contest list. Winter Field Day
+// takes it anyway, and hands `sectionsChecklist` rows of its own.
 
 import type { HookContext } from "@ham2k/extension-sdk"
 import { fmtInteger } from "@ham2k/lib-format-tools"
@@ -34,25 +35,29 @@ export const SECTION_ROWS: readonly (readonly [string, readonly string[]])[] = [
   ['VE', ['AB', 'BC', 'GH', 'MB', 'NB', 'NL', 'NS', 'ONE', 'ONN', 'ONS', 'PE', 'QC', 'SK', 'TER']],
 ]
 
-const ALL_CODES = new Set(SECTION_ROWS.flatMap(([, codes]) => codes))
-
 /// Every section as a checklist, a row per call area, those [worked] struck
 /// through — the core's checklist convention (a summary with `grid: true`).
 /// A heading counts them, or calls a full set a Clean Sweep.
 ///
-/// A worked code that is not one of the 85 — Field Day's `DX` and `MX` — gets
-/// a row of its own after Canada, so a contact counted in the score is never
-/// missing from the list under it.
-export function sectionsChecklist(worked: Iterable<string>, ctx: Pick<HookContext, 'locale'>): string {
+/// A worked code that is on none of [sectionRows] — Field Day's `DX` and `MX` —
+/// gets a row of its own after them, so a contact counted in the score is never
+/// missing from the list under it. [sectionRows] is for a contest whose
+/// sections are not exactly the 85.
+export function sectionsChecklist(
+  worked: Iterable<string>,
+  ctx: Pick<HookContext, 'locale'>,
+  sectionRows: typeof SECTION_ROWS = SECTION_ROWS,
+): string {
   const t = tFor(ctx)
+  const allCodes = new Set(sectionRows.flatMap(([, codes]) => codes))
   const workedSet = new Set(worked)
-  const count = [...workedSet].filter((code) => ALL_CODES.has(code)).length
-  const heading = count === ALL_CODES.size
-    ? t('cleanSweep', { total: fmtInteger(ALL_CODES.size) })
-    : t('sectionsHeading', { worked: fmtInteger(count), total: fmtInteger(ALL_CODES.size) })
+  const count = [...workedSet].filter((code) => allCodes.has(code)).length
+  const heading = count === allCodes.size
+    ? t('cleanSweep', { total: fmtInteger(allCodes.size) })
+    : t('sectionsHeading', { worked: fmtInteger(count), total: fmtInteger(allCodes.size) })
   const strike = (code: string) => (workedSet.has(code) ? `**~~${code}~~**` : code)
-  const rows = SECTION_ROWS.map(([label, codes]) => `${label} ${codes.map(strike).join(' ')}`)
-  const others = [...workedSet].filter((code) => !ALL_CODES.has(code)).sort()
+  const rows = sectionRows.map(([label, codes]) => `${label} ${codes.map(strike).join(' ')}`)
+  const others = [...workedSet].filter((code) => !allCodes.has(code)).sort()
   if (others.length > 0) rows.push(`${t('sectionsOther')} ${others.map(strike).join(' ')}`)
   return `### ${heading}\n\n${rows.join('\n')}`
 }

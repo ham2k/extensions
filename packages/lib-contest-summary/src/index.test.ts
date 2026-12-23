@@ -73,6 +73,18 @@ test("a worked code outside the 85 gets a row of its own, and does not count tow
   assert.match(sectionsChecklist(all, ctx), /^### Clean Sweep! All 85 sections/)
 })
 
+test("a contest with a section of its own counts it, and needs it for the sweep", () => {
+  // Winter Field Day takes RAC's YT. Counted against the 85, it would sit in
+  // the "Other" row beside DX and never count as a section worked.
+  const rows = SECTION_ROWS.map(([label, codes]) => [label, label === 'VE' ? [...codes, 'YT'] : codes] as const)
+  const detail = sectionsChecklist(['YT', 'DX'], ctx, rows)
+  assert.match(detail, /^### Sections: 1 of 86/)
+  assert.match(detail, /^VE .* TER \*\*~~YT~~\*\*$/m)
+  assert.match(detail, /^Other \*\*~~DX~~\*\*$/m)
+  const eightyFive = SECTION_ROWS.flatMap(([, row]) => row)
+  assert.match(sectionsChecklist(eightyFive, ctx, rows), /^### Sections: 85 of 86/)
+})
+
 test("the checklist's words follow the operator's language", () => {
   const detail = sectionsChecklist(['DX'], { locale: 'es' })
   assert.match(detail, /^### Secciones: 0 de 85/)

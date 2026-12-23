@@ -18,14 +18,16 @@ import {
   isWinterFieldDayOn,
   nextRunningYear,
   relevanceFor,
+  runningYear,
   startOfWinterFieldDay,
 } from "./schedule.ts"
 import manifest from "../manifest.json" with { type: "json" }
 
 /// The runnings as published, so the rule is checked against reality
-/// rather than against itself.
+/// rather than against itself. 2027 is the one that matters: a January with
+/// five full weekends, where "the last" is a week late.
 const PUBLISHED: [number, number, number][] = [
-  [2024, 1, 27], [2025, 1, 25], [2026, 1, 24], [2027, 1, 30], [2028, 1, 29],
+  [2024, 1, 27], [2025, 1, 25], [2026, 1, 24], [2027, 1, 23], [2028, 1, 22],
 ]
 
 test("lands on the published weekend for each year", () => {
@@ -41,11 +43,23 @@ test("lands on the published weekend for each year", () => {
   }
 })
 
-test("the event ends after it starts, within the same weekend", () => {
-  for (const [year] of PUBLISHED) {
-    const span = endOfWinterFieldDay(year) - startOfWinterFieldDay(year)
-    assert.ok(span > 0 && span <= 30 * 60 * 60 * 1000, `${year} span`)
-  }
+test("it runs from 1600 UTC Saturday to 2159 UTC Sunday", () => {
+  // The hours grew from ARRL Field Day's 24-hour shape to 30; the old ones
+  // would call the event over while stations are still on the air.
+  assert.equal(new Date(startOfWinterFieldDay(2027)).toISOString(), "2027-01-23T16:00:00.000Z")
+  assert.equal(new Date(endOfWinterFieldDay(2027)).toISOString(), "2027-01-24T21:59:00.000Z")
+  assert.equal(isWinterFieldDayOn(Date.UTC(2027, 0, 24, 21, 30)), true)
+  assert.equal(isWinterFieldDayOn(Date.UTC(2027, 0, 24, 22, 0)), false)
+})
+
+test("a setup is for the year it names, and without one for the running its log is nearest", () => {
+  // The objectives scored depend on it: a 2026 log read as today's running
+  // would lose the satellite objectives it was submitted with.
+  assert.equal(runningYear({ ref: "2026" }, Date.UTC(2027, 0, 23, 17)), 2026)
+  assert.equal(runningYear({ ref: null }, Date.UTC(2026, 0, 24, 17)), 2026)
+  assert.equal(runningYear(undefined, Date.UTC(2027, 0, 23, 17)), 2027)
+  // December is practice for the running ahead, not the one eleven months gone.
+  assert.equal(runningYear({ ref: "soon" }, Date.UTC(2026, 11, 23)), 2027)
 })
 
 test("nextRunningYear rolls a fortnight after the event, not before", () => {

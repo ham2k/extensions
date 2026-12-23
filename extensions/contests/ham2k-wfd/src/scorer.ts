@@ -12,11 +12,13 @@
 // What actually differs from ARRL Field Day, and why a shared version would
 // have had to be parameterised on all of it anyway:
 //   - class is `1H`..`9O` — Home, Indoor, Mobile, Outdoor, no `PC` prefix
-//   - the multiplier is the objectives met, each with its OWN weight
+//   - the multiplier is the objectives met, each with its OWN weight, and the
+//     list of them changes from one running to the next
 //   - there are no bonus points; the objectives ARE the bonus
-//   - satellite contacts earn the multiplier but NOT QSO points
+//   - the WSJT modes are not allowed
+//   - satellite contacts earn no QSO credit
 //
-// The rules: https://www.winterfieldday.org/
+// The rules: https://winterfieldday.org/sop.php
 
 import { contestArithmetic, contestSummary } from "@ham2k/extension-sdk"
 import type { ContestScorer, HookContext, JSONValue, QsoScoreVerdict } from "@ham2k/extension-sdk"
@@ -24,7 +26,8 @@ import { fmtInteger } from "@ham2k/lib-format-tools"
 import { bandBreakdown, sectionsChecklist } from "@ham2k/lib-contest-summary"
 import { superModeForMode } from "@ham2k/lib-operation-data"
 
-import { ABBREVIATED_SECTION_NAMES, ARRL_SECTIONS, RAC_SECTIONS } from "./sections.ts"
+import { ARRL_SECTIONS, RAC_SECTIONS, WFD_SECTION_ROWS } from "./sections.ts"
+import { runningYear } from "./schedule.ts"
 import { tFor } from "./i18n.ts"
 
 /// The ref type an operation stores. It is data in the operator's log, so it
@@ -47,6 +50,18 @@ const POINTS: Record<string, number> = { PHONE: 1, CW: 2, DATA: 2 }
 
 /// Winter Field Day excludes the same four WARC bands as ARRL Field Day.
 const INVALID_BANDS = new Set(['60m', '30m', '17m', '12m'])
+
+/// The "WSJT modes" the rules name, with the submodes a log may carry them as
+/// (`JT65B`, `JT9H FAST`, `Q65-30A`): they can't pass emergency traffic, so
+/// they are not allowed. A LIST, not "whatever WSJT-X sends": its JTTY can, and
+/// WFDA has said it is allowed.
+const INVALID_MODES = /^(FT[248]|FST4W?|JT4[A-G]?|JT9([A-H -].*)?|JT65([A-C].*)?|Q65.*|MSK144|WSPR|ECHO)$/
+
+/// The rules' three groups. `superModeForMode` files MCW under digital; the
+/// rules file it under CW, so the two together are one contact, not two.
+function modeGroup(mode: string): string {
+  return mode === 'MCW' ? 'CW' : superModeForMode(mode)
+}
 
 /// Valid to receive, but not sections — they are tallied on their own.
 const NON_SECTION_LOCATIONS = new Set(['MX', 'DX'])
@@ -101,21 +116,28 @@ export function refOfType(
   return Array.isArray(refs) ? refs.find((r) => r?.type === type) : undefined
 }
 
-/// The multiplier: one for taking part, plus each objective's OWN weight.
-///
-/// NOT one per objective. The objectives are weighted 1 to 6 and there are
-/// twelve of them, so the real maximum is 33 — counting them flat caps it at
-/// 8 and reports a well-equipped station's score at a fraction of the truth.
-export function objectiveMultiplier(ref: Record<string, JSONValue> | undefined): number {
-  let total = 1
-  for (const [key, weight] of Object.entries(OBJECTIVES)) {
-    if (ref?.[key] === true) total += weight
-  }
-  return total
+/// The objectives of the 2027 running on, and what each adds to the
+/// multiplier. In the rules' order, which is the setup form's.
+const OBJECTIVES: Record<string, number> = {
+  objectiveAltPower: 1,
+  objectiveFullAltPower: 2,
+  objectiveAwayFromHome: 3,
+  objectiveMultipleAntennas: 1,
+  objectiveSstvImage: 2,
+  objectiveCrossBandRepeater: 3,
+  objectiveWinlink: 1,
+  objectiveSpecialBulletin: 1,
+  objectiveSixBands: 6,
+  objectiveTwelveBands: 6,
+  objectiveMultipleModes: 2,
+  objectiveQrp: 4,
+  objectiveSixContinuousHours: 2,
 }
 
-/// The twelve objectives and what each adds to the multiplier.
-export const OBJECTIVES: Record<string, number> = {
+/// The objectives up to the 2026 running, so that a log from then keeps the
+/// score it was submitted with. Its alternative power asked for the station
+/// alone, lights and heating excepted: what is `objectiveAltPower` still.
+const OBJECTIVES_TO_2026: Record<string, number> = {
   objectiveAltPower: 1,
   objectiveAwayFromHome: 3,
   objectiveMultipleAntennas: 1,
@@ -130,8 +152,35 @@ export const OBJECTIVES: Record<string, number> = {
   objectiveSixContinuousHours: 2,
 }
 
-/// In form order, so the setup checklist and the scorer cannot drift.
-export const OBJECTIVE_KEYS = Object.keys(OBJECTIVES)
+/// Objectives earned by meeting a harder one, since the 2027 rules: "achieving
+/// this objective qualifies you for the 'Operate station equipment on
+/// alternative power' objective", and twelve bands with three contacts each
+/// are six. Claiming the harder one alone counts both.
+const EARNED_BY: Record<string, string> = {
+  objectiveAltPower: 'objectiveFullAltPower',
+  objectiveSixBands: 'objectiveTwelveBands',
+}
+
+/// The objectives of [year]'s running and their weights, in form order. The
+/// setup checklist and the multiplier both read this, so they cannot drift.
+export function objectivesFor(year: number): Record<string, number> {
+  return year <= 2026 ? OBJECTIVES_TO_2026 : OBJECTIVES
+}
+
+/// The multiplier in [year]'s running: one for taking part, plus each
+/// objective's OWN weight.
+///
+/// NOT one per objective. They are weighted 1 to 6, so the real maximum is 35
+/// (33 up to 2026) — counting them flat reports a well-equipped station's
+/// score at a fraction of the truth. An objective [ref] claims that is not
+/// one of [year]'s adds nothing.
+export function objectiveMultiplier(ref: Record<string, JSONValue> | undefined, year: number): number {
+  let total = 1
+  for (const [key, weight] of Object.entries(objectivesFor(year))) {
+    if (ref?.[key] === true || (year > 2026 && ref?.[EARNED_BY[key]] === true)) total += weight
+  }
+  return total
+}
 
 export const WFDScorer: ContestScorer<WFDScoresheet> = {
   startScoresheet(): WFDScoresheet {
@@ -157,7 +206,7 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
     // Latched per QSO from the segment-effective operation, so a setup change
     // partway through the contest counts for the QSOs after it.
     const setup = refOfType(operation, TYPE) ?? ref
-    sheet.multiplier = objectiveMultiplier(setup)
+    sheet.multiplier = objectiveMultiplier(setup, runningYear(setup, qso.startAtMillis))
 
     const their = (qso.their as Record<string, JSONValue>) ?? {}
     const call = str(their.call).toUpperCase()
@@ -169,13 +218,25 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
     // mode-less QSO would score 2 instead of 1 and dupe-key as DATA, so a
     // later real SSB contact with the same station on the same band would not
     // be caught. `stateparks` and `naqp` guard it the same way.
-    const mode = str(qso.mode)
-    const superMode = mode ? superModeForMode(mode) : ''
+    const mode = str(qso.mode).toUpperCase()
+    const superMode = mode ? modeGroup(mode) : ''
 
     if (INVALID_BANDS.has(band)) {
       // An alert rather than silence: an operator who has drifted onto 30m
       // wants to know while they can still move.
       return { scoresheet: sheet, score: { value: 0, alerts: ['invalidBand'] } }
+    }
+    if (INVALID_MODES.test(mode)) {
+      return { scoresheet: sheet, score: { value: 0, alerts: ['invalidMode'] } }
+    }
+
+    // QSO credit is for contacts "made directly to the receiving station", so
+    // one through a satellite earns none. Nothing is recorded of it either: the
+    // same station worked directly on that band and mode later still counts.
+    // The `satellites` extension is what records them, so the ref it writes is
+    // the signal.
+    if (refsOfType(qso, 'satellite').length > 0) {
+      return { scoresheet: sheet, score: { value: 0 } }
     }
 
     const qsoRef = refOfType(qso, TYPE)
@@ -204,12 +265,8 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
     const firstOfItsSection = Boolean(section) && !sheet.sectionsSeen[section]
     if (known && firstOfItsSection) notices.push('newSection')
 
-    // Satellite contacts count toward the objectives but NOT toward QSO
-    // points — the rules say so twice. The `satellites` extension is what
-    // records them, so the ref it writes is the signal.
-    const viaSatellite = refsOfType(qso, 'satellite').length > 0
     // An unknown or absent mode is worth the phone rate, not the data rate.
-    const value = viaSatellite ? 0 : (POINTS[superMode] ?? 1)
+    const value = POINTS[superMode] ?? 1
 
     sheet.worked[key] = true
     ;(sheet.bandsByCall[call] ??= {})[band] = true
@@ -265,6 +322,7 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
           sectionsChecklist(
             [...Object.keys(scoresheet.arrlSections), ...Object.keys(scoresheet.racSections), ...Object.keys(scoresheet.otherSections)],
             ctx,
+            WFD_SECTION_ROWS,
           ),
           bandBreakdown(Object.entries(scoresheet.bands ?? {}).map(([band, { qsos, points }]) => ({ band, qsos, points })), ctx),
           modeLine(scoresheet, t),

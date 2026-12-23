@@ -9,7 +9,8 @@
 // supposed to share. The rules both contests share are asserted here AND in
 // `ham2k-fd/src/hooks.test.ts`; a fix applied to one and forgotten in the
 // other fails the file that was forgotten. What is Winter Field Day's own —
-// weighted objectives, satellite contacts — is asserted only here.
+// weighted objectives, the modes it bars, satellite contacts, Yukon's section —
+// is asserted only here.
 
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
@@ -72,7 +73,7 @@ describe('the rules Winter Field Day shares with ARRL Field Day', () => {
     const result = await score({}, [
       contestQso('K1AAA', { band: '20m', mode: 'SSB', uuid: 'a' }),
       contestQso('K1BBB', { band: '20m', mode: 'CW', uuid: 'b' }),
-      contestQso('K1CCC', { band: '20m', mode: 'FT8', uuid: 'c' }),
+      contestQso('K1CCC', { band: '20m', mode: 'RTTY', uuid: 'c' }),
     ])
     assert.equal(result.qsoScores.a.value, 1)
     assert.equal(result.qsoScores.b.value, 2)
@@ -106,7 +107,7 @@ describe('the rules Winter Field Day shares with ARRL Field Day', () => {
       contestQso('G0CCC', { band: '20m', mode: 'SSB', section: 'DX', uuid: 'c' }),
     ])
     const detail = tally(result).longSummary ?? ''
-    assert.match(detail, /### Sections: 2 of 85/)
+    assert.match(detail, /### Sections: 2 of 86/)
     assert.match(detail, /\*\*~~ENY~~\*\*/)
     assert.match(detail, /\*\*~~ONS~~\*\*/)
     assert.match(detail, /^Other \*\*~~DX~~\*\*$/m)
@@ -130,40 +131,141 @@ describe("Winter Field Day's own rules", () => {
     return tally(await score(setup, [contestQso('K1AAA', { band: '20m', mode: 'SSB', uuid: 'a' })])).total
   }
 
+  /// The 2027 event summary's objectives and multipliers, as printed.
+  const OBJECTIVES_2027: Record<string, number> = {
+    objectiveAltPower: 1,
+    objectiveFullAltPower: 2,
+    objectiveAwayFromHome: 3,
+    objectiveMultipleAntennas: 1,
+    objectiveSstvImage: 2,
+    objectiveCrossBandRepeater: 3,
+    objectiveWinlink: 1,
+    objectiveSpecialBulletin: 1,
+    objectiveSixBands: 6,
+    objectiveTwelveBands: 6,
+    objectiveMultipleModes: 2,
+    objectiveQrp: 4,
+    objectiveSixContinuousHours: 2,
+  }
+
   test('each objective adds its own weight to the multiplier, not one each', async () => {
     // The objectives are the whole multiplier. Counted flat, a well-equipped
-    // station tops out at ×13 instead of the published ×33.
-    assert.equal(await totalWith({}), 1, '×1 for taking part')
-    assert.equal(await totalWith({ objectiveAltPower: true }), 2, '+1')
-    assert.equal(await totalWith({ objectiveAwayFromHome: true }), 4, '+3')
-    assert.equal(await totalWith({ objectiveSixBands: true }), 7, '+6')
-    assert.equal(await totalWith({ objectiveQrp: true }), 5, '+4')
-    const all = Object.fromEntries(
-      [
-        'objectiveAltPower',
-        'objectiveAwayFromHome',
-        'objectiveMultipleAntennas',
-        'objectiveFmSatellite',
-        'objectiveSsbCwSatellite',
-        'objectiveWinlink',
-        'objectiveSpecialBulletin',
-        'objectiveSixBands',
-        'objectiveTwelveBands',
-        'objectiveMultipleModes',
-        'objectiveQrp',
-        'objectiveSixContinuousHours',
-      ].map((key) => [key, true]),
-    )
-    assert.equal(await totalWith(all), 33, 'all twelve is the published maximum')
+    // station tops out at ×14 instead of the published ×35.
+    assert.equal(await totalWith({ ref: '2027' }), 1, '×1 for taking part')
+    for (const [key, weight] of Object.entries(OBJECTIVES_2027)) {
+      // The two a harder objective also earns are the next test's.
+      const alsoEarns = { objectiveFullAltPower: 1, objectiveTwelveBands: 6 }[key] ?? 0
+      assert.equal(await totalWith({ ref: '2027', [key]: true }), 1 + weight + alsoEarns, key)
+    }
+    const all = Object.fromEntries(Object.keys(OBJECTIVES_2027).map((key) => [key, true]))
+    assert.equal(await totalWith({ ref: '2027', ...all }), 35, 'all thirteen is the published maximum')
   })
 
-  test('a satellite contact earns no QSO points', async () => {
-    // Satellite contacts count toward the satellite objectives, never as
-    // points; the `satellite` ref the satellites extension writes is the tell.
-    const qso = contestQso('K1AAA', { band: '2m', mode: 'SSB', uuid: 'a' })
-    qso.refs = [{ type: 'wfd' }, { type: 'satellite', ref: 'SO-50/145.85/fm' }]
-    const result = await score({}, [qso])
+  test('a harder objective earns the one it contains, once', async () => {
+    // "Achieving this objective qualifies you for" the easier one. Without it
+    // an operator who claims only the harder is short; adding it on top of a
+    // claimed one would count it twice.
+    assert.equal(await totalWith({ ref: '2027', objectiveFullAltPower: true }), 4)
+    assert.equal(await totalWith({ ref: '2027', objectiveFullAltPower: true, objectiveAltPower: true }), 4)
+    assert.equal(await totalWith({ ref: '2027', objectiveTwelveBands: true }), 13)
+    assert.equal(await totalWith({ ref: '2027', objectiveTwelveBands: true, objectiveSixBands: true }), 13)
+    // Never the other way round.
+    assert.equal(await totalWith({ ref: '2027', objectiveAltPower: true }), 2)
+  })
+
+  test("a log is scored by its own running's objectives", async () => {
+    // The satellite objectives went in 2027 and three came in. Scoring every
+    // log by the newest list changes a 2026 score already submitted.
+    const satellites = { objectiveFmSatellite: true, objectiveSsbCwSatellite: true }
+    const added = { objectiveFullAltPower: true, objectiveSstvImage: true, objectiveCrossBandRepeater: true }
+    assert.equal(await totalWith({ ref: '2026', ...satellites }), 6)
+    assert.equal(await totalWith({ ref: '2026', ...added }), 1)
+    assert.equal(await totalWith({ ref: '2027', ...satellites }), 1)
+    assert.equal(await totalWith({ ref: '2027', ...added }), 9)
+    // A ref saved without a year goes by the contact's own: these are of 2026.
+    assert.equal(await totalWith(satellites), 6)
+    // The 2026 list whole, at its published maximum.
+    const { objectiveFullAltPower: _p, objectiveSstvImage: _s, objectiveCrossBandRepeater: _r, ...kept } = OBJECTIVES_2027
+    const all2026 = Object.fromEntries(Object.keys(kept).map((key) => [key, true]))
+    assert.equal(await totalWith({ ref: '2026', ...all2026, ...satellites }), 33)
+  })
+
+  test("the setup form offers its own running's objectives", async () => {
+    // Offering a retired objective invites a claim the score then ignores; a
+    // 2026 setup reopened without its satellite boxes can't be corrected.
+    const offered = async (refs: Record<string, JSONValue>[]) => {
+      const controls = (await wfd.runHook('activity', 'operationControls', { operation: { refs } })) as {
+        input: { form: { elements: { key?: string; label?: string; fieldType?: string }[] } }
+      }[]
+      const boxes = controls[0].input.form.elements.filter((el) => el.fieldType === 'checkbox')
+      // A key with no string reads as itself on screen.
+      for (const box of boxes) assert.notEqual(box.label, box.key)
+      return boxes.map((box) => box.key)
+    }
+    assert.deepEqual(await offered([{ type: 'wfd', ref: '2027' }]), Object.keys(OBJECTIVES_2027))
+    const for2026 = await offered([{ type: 'wfd', ref: '2026' }])
+    assert.equal(for2026.length, 12)
+    assert.ok(for2026.includes('objectiveFmSatellite'))
+    assert.ok(!for2026.includes('objectiveSstvImage'))
+  })
+
+  test('the WSJT modes score nothing and say so; other digital modes count', async () => {
+    // superModeForMode calls every one of these digital, so without the list
+    // an evening of FT8 shows a score WFDA will throw out.
+    const barred = ['FT2', 'FT4', 'FT8', 'FST4', 'FST4W', 'JT4', 'JT4G', 'JT9', 'JT9H FAST', 'JT65', 'JT65B', 'Q65', 'Q65-30A', 'MSK144', 'WSPR', 'ECHO', 'ft8']
+    const allowed = ['RTTY', 'PSK31', 'OLIVIA', 'JS8', 'JTTY', 'MFSK', 'SSTV', 'PKT']
+    const result = await score({ ref: '2027' }, [...barred, ...allowed].map((mode, i) => contestQso(`K1A${String.fromCharCode(65 + i)}`, { band: '20m', mode, uuid: mode })))
+    for (const mode of barred) {
+      assert.equal(result.qsoScores[mode].value, 0, mode)
+      assert.ok(result.qsoScores[mode].alerts?.includes('invalidMode'), mode)
+    }
+    for (const mode of allowed) assert.equal(result.qsoScores[mode].value, 2, mode)
+  })
+
+  test('CW and MCW are one mode, so the second is a duplicate', async () => {
+    // The mode table files MCW under digital, which would credit the same
+    // station twice on a band for what the rules call one mode.
+    const result = await score({ ref: '2027' }, [
+      contestQso('K1AAA', { band: '2m', mode: 'CW', uuid: 'a' }),
+      contestQso('K1AAA', { band: '2m', mode: 'MCW', uuid: 'b' }),
+      contestQso('K1BBB', { band: '2m', mode: 'MCW', uuid: 'c' }),
+    ])
+    assert.equal(result.qsoScores.b.dupe, true)
+    assert.equal(result.qsoScores.c.value, 2)
+  })
+
+  test('a satellite contact earns no credit, and does not spend the direct one', async () => {
+    // Credit is for contacts made directly. Recorded as worked, the satellite
+    // contact would make the same station's direct one a duplicate; the
+    // `satellite` ref the satellites extension writes is the tell.
+    const viaSatellite = contestQso('K1AAA', { band: '2m', mode: 'FM', section: 'CT', uuid: 'a' })
+    viaSatellite.refs = [{ type: 'wfd', location: 'CT' }, { type: 'satellite', ref: 'SO-50/145.85/fm' }]
+    const direct = contestQso('K1AAA', { band: '2m', mode: 'FM', section: 'CT', uuid: 'b' })
+    const result = await score({ ref: '2027' }, [viaSatellite, direct])
     assert.equal(result.qsoScores.a.value, 0)
+    assert.equal(result.qsoScores.b.value, 1)
+    assert.ok(!result.qsoScores.b.dupe)
+    assert.match(tally(await score({ ref: '2027' }, [viaSatellite])).longSummary ?? '', /Sections: 0 of 86/)
+  })
+
+  test('Yukon is a section of its own, offered first to a VY1', async () => {
+    // RAC made it one in 2025; ARRL Field Day still files it under TER, and
+    // this extension began as a copy of that one.
+    const result = await score({ ref: '2027' }, [contestQso('VY1AAA', { band: '20m', mode: 'SSB', section: 'YT', uuid: 'a' })])
+    assert.ok(result.qsoScores.a.notices?.includes('newSection'))
+    assert.match(tally(result).longSummary ?? '', /Sections: 1 of 86/)
+
+    const preferredFor = async (call: string) => {
+      const controls = (await wfd.runHook('activity', 'loggingControls', {
+        operation: { refs: [{ type: 'wfd' }] },
+        qso: { their: { call, entityPrefix: 'VE' } },
+      })) as { key: string; input: { preferredCodes?: string[]; options?: { code: string }[] } }[]
+      const section = controls.find((c) => c.key === 'wfd/section')
+      assert.ok(section?.input.options?.some((o) => o.code === 'YT'))
+      return section?.input.preferredCodes
+    }
+    assert.deepEqual(await preferredFor('VY1AAA'), ['YT'])
+    assert.deepEqual(await preferredFor('VE8AAA'), ['TER'])
   })
 })
 
@@ -213,7 +315,7 @@ describe('finding it in the activity search', () => {
     assert.ok(description)
     assert.ok(!description.includes(String(suggestion.ref)))
     assert.equal(suggestion.ref, '2027')
-    assert.equal(date, '2027-01-30')
+    assert.equal(date, '2027-01-23')
     assert.notEqual(suggestion.name, suggestion.label)
     assert.equal(typeof suggestion.relevance, 'number')
   })
@@ -301,6 +403,7 @@ describe("their State, from the section they sent", () => {
     assert.equal(await stateFor('K6ABC', 'SDG'), 'CA')
     assert.equal(await stateFor('W2ABC', 'NLI'), 'NY')
     assert.equal(await stateFor('VE3ABC', 'GH'), 'ON')
+    assert.equal(await stateFor('VY1ABC', 'YT'), 'YT')
   })
 
   test("the section replaces a lookup's state, and MDC keeps a DC station's DC", async () => {
@@ -312,7 +415,7 @@ describe("their State, from the section they sent", () => {
   test("PAC is Hawaii except for a Pacific possession, and no single state fills nothing", async () => {
     assert.equal(await stateFor('KH6ABC', 'PAC'), 'HI')
     assert.equal(await stateFor('KH2ABC', 'PAC'), undefined)
-    for (const [call, section] of [['KP4ABC', 'PR'], ['KP2ABC', 'VI'], ['VY1ABC', 'TER'], ['XE1ABC', 'MX'], ['G4ABC', 'DX']]) {
+    for (const [call, section] of [['KP4ABC', 'PR'], ['KP2ABC', 'VI'], ['VE8ABC', 'TER'], ['XE1ABC', 'MX'], ['G4ABC', 'DX']]) {
       assert.equal(await stateFor(call, section), undefined, section)
     }
   })

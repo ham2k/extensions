@@ -2,7 +2,7 @@
   "key": "ham2k-wfd",
   "name": "Winter Field Day",
   "shortName": "WFD",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "Winter field event; late January",
   "category": "contest",
   "icon": "snowflake",
@@ -19,8 +19,8 @@
     ],
     "dates": [
       "2026-01-24",
-      "2027-01-30",
-      "2028-01-29"
+      "2027-01-23",
+      "2028-01-22"
     ]
   },
   "hooks": [

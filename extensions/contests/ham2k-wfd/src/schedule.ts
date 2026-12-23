@@ -4,14 +4,19 @@
 // When Winter Field Day runs, and how close it is.
 //
 // COMPUTED, not published in a data file the way `stateparks`' events are: the
-// rule states the date — "the last full weekend of January, 1900 UTC Saturday
-// to 1859 UTC Sunday" — so it is right for every year, including ones nobody
+// rule states the date — "the 4th full weekend in January", 1600 UTC Saturday
+// to 2159 UTC Sunday — so it is right for every year, including ones nobody
 // has updated a file for.
+//
+// The FOURTH, not the last: the rules said "last" until the 2027 running, and
+// WFDA changed it so the event never lands on a fifth weekend. The two agree
+// except in a January with five full weekends, as 2027's and 2028's have.
 //
 // Duplicated with `fd`, which computes the fourth full weekend of June the same
 // way. See `scorer.ts` on why these two extensions repeat each other.
 
-const DAY = 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
 
 /// Every Saturday in [month] (0-based) that starts a FULL weekend — one whose
 /// Sunday also falls in the same month. Only ever excludes a Saturday landing
@@ -26,17 +31,24 @@ function fullWeekendSaturdays(year: number, month: number): number[] {
   return saturdays
 }
 
-/// The start of Winter Field Day in [year] — 1900 UTC on the LAST full
-/// weekend's Saturday. January's 31st is a Saturday often enough that the
-/// full-weekend rule really bites here, unlike June's.
+/// The start of Winter Field Day in [year] — 1600 UTC on the FOURTH full
+/// weekend's Saturday.
 export function startOfWinterFieldDay(year: number): number {
-  const saturdays = fullWeekendSaturdays(year, 0)
-  return saturdays[saturdays.length - 1] + 19 * 60 * 60 * 1000
+  return fullWeekendSaturdays(year, 0)[3] + 16 * HOUR
 }
 
-/// The end — 1859 UTC on the Sunday, a minute short of 24 hours.
+/// The end — 2159 UTC on the Sunday, a minute short of 30 hours.
 export function endOfWinterFieldDay(year: number): number {
-  return startOfWinterFieldDay(year) + DAY - 60 * 1000
+  return startOfWinterFieldDay(year) + 30 * HOUR - 60 * 1000
+}
+
+/// Which running a setup is for: the year its `ref` names, else the running
+/// nearest [atMillis], a contact's or the operation's own time. A ref carries
+/// no year when it was saved before the setup form had the field.
+export function runningYear(ref: Record<string, unknown> | undefined, atMillis?: unknown): number {
+  const named = /^\s*(\d{4})\s*$/.exec(String(ref?.ref ?? ''))
+  if (named) return Number(named[1])
+  return nextRunningYear(typeof atMillis === 'number' && atMillis > 0 ? atMillis : Date.now())
 }
 
 /// `2026-01-24` — the UTC day [year]'s running opens. Written out rather than
@@ -52,7 +64,7 @@ export function winterFieldDayDate(year: number): string {
 /// running is this?".
 ///
 /// Both the ranking and the suggestion's label read this. Deciding it
-/// separately, against different ends of the event, disagrees for the 27
+/// separately, against different ends of the event, disagrees for the 30
 /// hours in between: the picker offers next year's running while ranking it as
 /// if it were on the air.
 ///

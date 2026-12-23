@@ -38,8 +38,8 @@ import type {
 
 import { rulesNote, withRules, type ContestRules } from "@ham2k/lib-contest-rules"
 import { ALL_SECTIONS, CALL_AREA_FOR_SECTION, PREFIX_TO_LOCATION, stateForSection } from "./sections.ts"
-import { CLASS_REGEX, OBJECTIVE_KEYS, TYPE, WFDScorer, contestTitle, refOfType } from "./scorer.ts"
-import { nextRunningYear, relevanceFor, winterFieldDayDate } from "./schedule.ts"
+import { CLASS_REGEX, TYPE, WFDScorer, contestTitle, objectivesFor, refOfType } from "./scorer.ts"
+import { nextRunningYear, relevanceFor, runningYear, winterFieldDayDate } from "./schedule.ts"
 import { tFor } from "./i18n.ts"
 
 import manifest from "../manifest.json" with { type: "json" }
@@ -129,19 +129,35 @@ async function ourSectionDefault(): Promise<string> {
   return lastKnownSection
 }
 
-/// What the rules allow every entry. Spotting clusters, the RBN, APRS and
-/// Winlink "may be used as long as the originating transmission is sent out
-/// via RF", but "QSOs may be solicited during the event only over RF" — and a
-/// self-spot from the app goes out over the internet.
+/// The rules themselves, for the setup form and the ref's link.
+const RULES_URL = 'https://winterfieldday.org/sop.php'
+
+/// What the rules allow every entry. "You may spot yourself and others only
+/// via amateur RF", and a self-spot from the app goes out over the internet.
+/// Reading spots is not mentioned, so it stays the operator's choice.
 const RULES: ContestRules = { assistance: true, selfSpotting: false }
+
+/// "Name the file your event callsign.adi", the callsign being "the same as
+/// the callsign USED in the event": `K4SCO.adi`. The app names an export from
+/// its type's template, so this is what decides it, whatever the operator's own
+/// templates say; `logFilename` builds the same name for the result.
+const FILENAME_TEMPLATE = `{% assign s = log.station | dash %}{% if s != blank %}{{ s }}{% else %}${manifest.shortName}{% endif %}.adi`
+
+function logFilename(stationCall: string): string {
+  return `${stationCall.replace(/[^A-Za-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || manifest.shortName}.adi`
+}
 
 const ActivityHook = {
   async operationControls(
-    _args: { operation: Record<string, JSONValue> },
+    { operation }: { operation: Record<string, JSONValue> },
     ctx: HookContext,
   ): Promise<LoggingControlDescriptor[]> {
     const t = tFor(ctx)
     const profileSection = await ourSectionDefault()
+    // The running the saved setup is for, whose objectives are the ones to
+    // offer; a new setup is for the next one, as the year field says.
+    const saved = refOfType(operation, TYPE)
+    const year = saved ? runningYear(saved, operation.startAtMillisMin) : nextRunningYear(Date.now())
     return [
       {
         key: 'wfd/setup',
@@ -168,7 +184,7 @@ const ActivityHook = {
                 fieldType: 'text',
                 key: 'ref',
                 label: t('runningLabel'),
-                value: String(nextRunningYear(Date.now())),
+                value: String(year),
               },
               // `ourClass`/`ourSection`, not `class`/`location`: a form field key
               // IS a key on the ref, and the QSO ref uses `class`/`location` for
@@ -197,13 +213,13 @@ const ActivityHook = {
               // has no power multiplier and no separate bonus points, so these
               // are the whole of both.
               { type: 'markdown', text: t('objectivesNote') },
-              ...OBJECTIVE_KEYS.map((key: string) => ({
+              ...Object.keys(objectivesFor(year)).map((key) => ({
                 type: 'field' as const,
                 fieldType: 'checkbox' as const,
                 key,
                 label: t(key),
               })),
-              { type: 'markdown', text: t('rulesLink') },
+              { type: 'markdown', text: `[${t('rulesLabel')}](${RULES_URL})` },
             ],
           },
         },
@@ -386,7 +402,7 @@ const RefHandler = {
   /// The contest's published rules — a reference here names an event, not a
   /// place, so what there is to read about it is the rules it is run under.
   async linkForRef(_args: { ref: Ref }, _ctx: HookContext): Promise<RefLink | null> {
-    return { url: 'https://www.winterfieldday.org/', label: 'Winter Field Day' }
+    return { url: RULES_URL, label: 'Winter Field Day' }
   },
 }
 
@@ -413,7 +429,12 @@ const AdifFieldsHook = {
 
 const ExportHook = {
   async getExportTypes() {
-    return [exportTypeDefinition(TYPE, 'adif', manifest.shortName)]
+    return [
+      exportTypeDefinition(TYPE, 'adif', manifest.shortName, {
+        filenameTemplate: FILENAME_TEMPLATE,
+        compactFilenameTemplate: FILENAME_TEMPLATE,
+      }),
+    ]
   },
   async suggestExportOptions(args: ExportOptionsRequest, ctx: HookContext): Promise<ExportOption[]> {
     if (!refOfType(args.operation, TYPE)) return []
@@ -431,13 +452,6 @@ const ExportHook = {
       return { filename: '', mimeType: '', content: '' }
     }
 
-    const operation = args.operation
-    const opRef = refOfType(operation, TYPE)
-    const ourCall = str(operation.stationCall)
-    const ourClass = str(opRef?.ourClass).toUpperCase()
-    const ourSection = str(opRef?.ourSection).toUpperCase()
-    const stamp = `WFD-${ourCall || 'log'}`.replace(/[^A-Za-z0-9_-]+/g, '-')
-
     const content = await adifForExport({
       operation: args.operation,
       qsos: args.qsos,
@@ -451,13 +465,13 @@ const ExportHook = {
       // extension's `adifFields` hook and no other's — app-polo's main
       // handler (see `ExportRequest.mainHandler`).
       mainHandler: manifest.key,
-      // A satellite QSO earns this contest a bonus, and PROP_MODE/SAT_NAME
-      // describe the contact rather than claiming it — so they ride along
-      // in our file when the operator has that extension on.
+      // PROP_MODE/SAT_NAME are what tell a satellite QSO, which earns no
+      // credit, from a direct one — so they ride along in our file when the
+      // operator has that extension on.
       includeFieldsFrom: ['ham2k-satellites'],
     })
     return {
-      filename: `${stamp}.adi`,
+      filename: logFilename(str(args.operation.stationCall)),
       mimeType: 'text/plain',
       content,
     }

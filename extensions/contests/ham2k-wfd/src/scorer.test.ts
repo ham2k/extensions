@@ -7,13 +7,11 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { SECTION_ROWS } from "@ham2k/lib-contest-summary"
-
 import type { JSONValue } from "@ham2k/extension-sdk"
 
 import { TYPE, WFDScorer } from "./scorer.ts"
 import type { WFDScoresheet } from "./scorer.ts"
-import { ALL_SECTIONS } from "./sections.ts"
+import { ALL_SECTIONS, WFD_SECTION_ROWS } from "./sections.ts"
 
 /// Away from home (3) and alternative power (1), over the 1 for taking part.
 const SETUP = { type: TYPE, ref: '2026', objectiveAwayFromHome: true, objectiveAltPower: true }
@@ -57,9 +55,9 @@ describe('WFDScorer summary', () => {
     const sheet = run([{ call: 'K1AAA', section: 'CT' }, { call: 'VE3BBB', section: 'ONS' }, { call: 'K1AAA', band: '40m', section: 'CT' }])
     const detail = summary(sheet).longSummary as string
     assert.equal(summary(sheet).grid, true)
-    assert.match(detail, /^### Sections: 2 of 85$/m)
+    assert.match(detail, /^### Sections: 2 of 86$/m)
     assert.match(detail, /^W1 \*\*~~CT~~\*\* EMA ME NH RI VT WMA$/m)
-    assert.match(detail, /^VE AB BC GH MB NB NL NS ONE ONN \*\*~~ONS~~\*\* PE QC SK TER$/m)
+    assert.match(detail, /^VE AB BC GH MB NB NL NS ONE ONN \*\*~~ONS~~\*\* PE QC SK TER YT$/m)
   })
 
   it('carries the points of each band, and the contacts of each mode', () => {
@@ -86,9 +84,11 @@ describe('WFDScorer summary', () => {
     assert.match(summary(resumed).longSummary as string, /^\*\*40m\*\*: 1 QSO, 2 pts$/m)
   })
 
-  it('lists the same 85 sections the exchange accepts', () => {
-    // The checklist's rows live in lib-contest-summary; a section this contest
-    // accepts but the rows lack could be worked and never struck.
-    assert.deepEqual(SECTION_ROWS.flatMap(([, codes]) => codes).sort(), Object.keys(ALL_SECTIONS).sort())
+  it('lists the same 86 sections the exchange accepts', () => {
+    // The checklist's rows come from lib-contest-summary, which has no YT; a
+    // section this contest accepts but the rows lack could be worked and never
+    // struck.
+    assert.equal(Object.keys(ALL_SECTIONS).length, 86)
+    assert.deepEqual(WFD_SECTION_ROWS.flatMap(([, codes]) => codes).sort(), Object.keys(ALL_SECTIONS).sort())
   })
 })
