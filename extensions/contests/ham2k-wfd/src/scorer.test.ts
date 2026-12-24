@@ -84,6 +84,13 @@ describe('WFDScorer summary', () => {
     assert.match(summary(resumed).longSummary as string, /^\*\*40m\*\*: 1 QSO, 2 pts$/m)
   })
 
+  it('reads a checkpoint cached before the log earned objectives', () => {
+    // The summary of a sheet no contact has been added to since the update.
+    const sheet = run([{ call: 'K1AAA' }])
+    delete sheet.earnedFromLog
+    assert.equal(summary(sheet).total, 5)
+  })
+
   it('lists the same 86 sections the exchange accepts', () => {
     // The checklist's rows come from lib-contest-summary, which has no YT; a
     // section this contest accepts but the rows lack could be worked and never

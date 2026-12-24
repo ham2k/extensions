@@ -83,6 +83,9 @@ export type WFDScoresheet = {
   /// objective partway through is normal. Latched here instead, the way
   /// `stateparks` does it.
   multiplier: number
+  /// The objectives the contacts themselves have met. Optional: a checkpoint
+  /// cached before it existed has none, and reads as none until the next contact.
+  earnedFromLog?: string[]
   byMode: Record<string, number>
   /// band → its contacts and points. Optional: a checkpoint cached before it
   /// existed has none, and reads as no bands until the log is rescored.
@@ -152,19 +155,43 @@ const OBJECTIVES_TO_2026: Record<string, number> = {
   objectiveSixContinuousHours: 2,
 }
 
-/// Objectives earned by meeting a harder one, since the 2027 rules: "achieving
-/// this objective qualifies you for the 'Operate station equipment on
-/// alternative power' objective", and twelve bands with three contacts each
-/// are six. Claiming the harder one alone counts both.
+/// An objective earned by meeting a harder one, since the 2027 rules:
+/// "achieving this objective qualifies you for the 'Operate station equipment
+/// on alternative power' objective". Claiming the harder one alone counts both.
 const EARNED_BY: Record<string, string> = {
   objectiveAltPower: 'objectiveFullAltPower',
-  objectiveSixBands: 'objectiveTwelveBands',
+}
+
+/// The objectives a log proves by itself, so since the 2027 running nobody has
+/// to claim them. A claim of one is not read either: the setup form no longer
+/// offers it, so one saved before then could never be taken back. Up to 2026
+/// they stay the operator's claims, and a past score stays what it was.
+const FROM_LOG = new Set(['objectiveSixBands', 'objectiveTwelveBands', 'objectiveMultipleModes'])
+
+/// Which of those [sheet]'s contacts have met: "at least three QSOs on at least
+/// six different bands", the same on twelve, whose first six count toward both,
+/// and "at least one QSO on multiple modes". The sheet tallies only contacts
+/// that earned credit, so a duplicate or a barred mode moves none of them.
+function earnedFromLog(sheet: WFDScoresheet): string[] {
+  // `other` is any frequency outside the bands the app knows, not a band.
+  const bands = Object.entries(sheet.bands ?? {}).filter(([band, { qsos }]) => band !== 'other' && qsos >= 3).length
+  const modes = Object.keys(POINTS).filter((mode) => sheet.byMode[mode]).length
+  const earned: string[] = []
+  if (bands >= 6) earned.push('objectiveSixBands')
+  if (bands >= 12) earned.push('objectiveTwelveBands')
+  if (modes >= 2) earned.push('objectiveMultipleModes')
+  return earned
 }
 
 /// The objectives of [year]'s running and their weights, in form order. The
 /// setup checklist and the multiplier both read this, so they cannot drift.
-export function objectivesFor(year: number): Record<string, number> {
+function objectivesFor(year: number): Record<string, number> {
   return year <= 2026 ? OBJECTIVES_TO_2026 : OBJECTIVES
+}
+
+/// The ones an operator claims in the setup form.
+export function claimableObjectives(year: number): string[] {
+  return Object.keys(objectivesFor(year)).filter((key) => year <= 2026 || !FROM_LOG.has(key))
 }
 
 /// The multiplier in [year]'s running: one for taking part, plus each
@@ -173,13 +200,22 @@ export function objectivesFor(year: number): Record<string, number> {
 /// NOT one per objective. They are weighted 1 to 6, so the real maximum is 35
 /// (33 up to 2026) — counting them flat reports a well-equipped station's
 /// score at a fraction of the truth. An objective [ref] claims that is not
-/// one of [year]'s adds nothing.
-export function objectiveMultiplier(ref: Record<string, JSONValue> | undefined, year: number): number {
+/// one of [year]'s adds nothing. [earned] are those the log has met.
+function objectiveMultiplier(ref: Record<string, JSONValue> | undefined, year: number, earned: string[]): number {
   let total = 1
+  const claimable = claimableObjectives(year)
   for (const [key, weight] of Object.entries(objectivesFor(year))) {
-    if (ref?.[key] === true || (year > 2026 && ref?.[EARNED_BY[key]] === true)) total += weight
+    const claimed = claimable.includes(key) && (ref?.[key] === true || (year > 2026 && ref?.[EARNED_BY[key]] === true))
+    if (claimed || earned.includes(key)) total += weight
   }
   return total
+}
+
+/// Latches the multiplier as it stands: [setup]'s claims, and what the contacts
+/// tallied in [sheet] so far have met.
+function latchMultiplier(sheet: WFDScoresheet, setup: Record<string, JSONValue> | undefined, year: number): void {
+  sheet.earnedFromLog = year <= 2026 ? [] : earnedFromLog(sheet)
+  sheet.multiplier = objectiveMultiplier(setup, year, sheet.earnedFromLog)
 }
 
 export const WFDScorer: ContestScorer<WFDScoresheet> = {
@@ -206,7 +242,8 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
     // Latched per QSO from the segment-effective operation, so a setup change
     // partway through the contest counts for the QSOs after it.
     const setup = refOfType(operation, TYPE) ?? ref
-    sheet.multiplier = objectiveMultiplier(setup, runningYear(setup, qso.startAtMillis))
+    const year = runningYear(setup, qso.startAtMillis)
+    latchMultiplier(sheet, setup, year)
 
     const their = (qso.their as Record<string, JSONValue>) ?? {}
     const call = str(their.call).toUpperCase()
@@ -293,6 +330,10 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
       }
     }
 
+    // Again, now that this contact is in the tallies: it may be the one that
+    // completes a band or adds a mode.
+    latchMultiplier(sheet, setup, year)
+
     const score: QsoScoreVerdict = { value }
     if (notices.length > 0) score.notices = notices
     return { scoresheet: sheet, score }
@@ -315,7 +356,8 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
         total: points * multiplier,
         arithmetic: contestArithmetic({ qsos: scoresheet.qsoCount, points, mults: multiplier }, ctx),
         // The checklist, then where the points came from: per band, then per
-        // mode, since a CW or digital contact is worth twice a phone one.
+        // mode, since a CW or digital contact is worth twice a phone one. Last,
+        // the objectives those bands and modes met.
         // No multipliers on the band lines — the multiplier here is the whole
         // entry's, not something worked.
         detail: [
@@ -326,6 +368,7 @@ export const WFDScorer: ContestScorer<WFDScoresheet> = {
           ),
           bandBreakdown(Object.entries(scoresheet.bands ?? {}).map(([band, { qsos, points }]) => ({ band, qsos, points })), ctx),
           modeLine(scoresheet, t),
+          earnedLine(scoresheet, t),
         ]
           .filter((block) => block)
           .join('\n\n'),
@@ -346,4 +389,19 @@ function modeLine(sheet: WFDScoresheet, t: (key: string, args?: Record<string, s
     .filter(([mode]) => sheet.byMode[mode])
     .map(([mode, key]) => `${t(key)} ${fmtInteger(sheet.byMode[mode])}`)
     .join(' · ')
+}
+
+/// `**Earned from the log**: Six bands (×6) · Multiple modes (×2)`. The setup
+/// form has no box for these, and the organizers ask for every objective met
+/// when the log is submitted, so the score is where the operator reads them.
+function earnedLine(sheet: WFDScoresheet, t: (key: string, args?: Record<string, string>) => string): string {
+  const earned = sheet.earnedFromLog ?? []
+  if (earned.length === 0) return ''
+  return `**${t('earnedFromLog')}**: ${earned.map((key) => `${t(EARNED_NAMES[key])} (×${OBJECTIVES[key]})`).join(' · ')}`
+}
+
+const EARNED_NAMES: Record<string, string> = {
+  objectiveSixBands: 'earnedSixBands',
+  objectiveTwelveBands: 'earnedTwelveBands',
+  objectiveMultipleModes: 'earnedMultipleModes',
 }

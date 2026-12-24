@@ -131,7 +131,8 @@ describe("Winter Field Day's own rules", () => {
     return tally(await score(setup, [contestQso('K1AAA', { band: '20m', mode: 'SSB', uuid: 'a' })])).total
   }
 
-  /// The 2027 event summary's objectives and multipliers, as printed.
+  /// The 2027 event summary's objectives and multipliers, as printed, less the
+  /// three a log proves by itself.
   const OBJECTIVES_2027: Record<string, number> = {
     objectiveAltPower: 1,
     objectiveFullAltPower: 2,
@@ -141,11 +142,25 @@ describe("Winter Field Day's own rules", () => {
     objectiveCrossBandRepeater: 3,
     objectiveWinlink: 1,
     objectiveSpecialBulletin: 1,
-    objectiveSixBands: 6,
-    objectiveTwelveBands: 6,
-    objectiveMultipleModes: 2,
     objectiveQrp: 4,
     objectiveSixContinuousHours: 2,
+  }
+  const FROM_LOG = { objectiveSixBands: true, objectiveTwelveBands: true, objectiveMultipleModes: true }
+
+  /// The bands the rules allow, lowest first: twelve of them.
+  const BANDS = ['160m', '80m', '40m', '20m', '15m', '10m', '6m', '2m', '1.25m', '70cm', '33cm', '23cm']
+
+  /// [count] contacts on [band], each with a station not worked anywhere else.
+  function contactsOn(band: string, count = 3, mode = 'SSB'): Record<string, JSONValue>[] {
+    return Array.from({ length: count }, (_, i) => contestQso(`K${i}${band.replace('.', '')}${mode}`.toUpperCase(), { band, mode }))
+  }
+
+  /// What the points were multiplied by, and the line that says what the log earned.
+  async function fromLog(qsos: Record<string, JSONValue>[], setup: Record<string, JSONValue> = { ref: '2027' }) {
+    const result = await score(setup, qsos)
+    const points = Object.values(result.qsoScores).reduce((sum, { value }) => sum + value, 0)
+    const line = /^\*\*Earned from the log\*\*: (.*)$/m.exec(tally(result).longSummary ?? '')
+    return { multiplier: tally(result).total / points, earned: line?.[1] }
   }
 
   test('each objective adds its own weight to the multiplier, not one each', async () => {
@@ -153,12 +168,13 @@ describe("Winter Field Day's own rules", () => {
     // station tops out at ×14 instead of the published ×35.
     assert.equal(await totalWith({ ref: '2027' }), 1, '×1 for taking part')
     for (const [key, weight] of Object.entries(OBJECTIVES_2027)) {
-      // The two a harder objective also earns are the next test's.
-      const alsoEarns = { objectiveFullAltPower: 1, objectiveTwelveBands: 6 }[key] ?? 0
+      // What a harder objective also earns is the next test's.
+      const alsoEarns = key === 'objectiveFullAltPower' ? 1 : 0
       assert.equal(await totalWith({ ref: '2027', [key]: true }), 1 + weight + alsoEarns, key)
     }
     const all = Object.fromEntries(Object.keys(OBJECTIVES_2027).map((key) => [key, true]))
-    assert.equal(await totalWith({ ref: '2027', ...all }), 35, 'all thirteen is the published maximum')
+    const everything = [...BANDS.flatMap((band) => contactsOn(band)), ...contactsOn('20m', 1, 'CW')]
+    assert.equal((await fromLog(everything, { ref: '2027', ...all })).multiplier, 35, 'all thirteen is the published maximum')
   })
 
   test('a harder objective earns the one it contains, once', async () => {
@@ -167,10 +183,60 @@ describe("Winter Field Day's own rules", () => {
     // claimed one would count it twice.
     assert.equal(await totalWith({ ref: '2027', objectiveFullAltPower: true }), 4)
     assert.equal(await totalWith({ ref: '2027', objectiveFullAltPower: true, objectiveAltPower: true }), 4)
-    assert.equal(await totalWith({ ref: '2027', objectiveTwelveBands: true }), 13)
-    assert.equal(await totalWith({ ref: '2027', objectiveTwelveBands: true, objectiveSixBands: true }), 13)
     // Never the other way round.
     assert.equal(await totalWith({ ref: '2027', objectiveAltPower: true }), 2)
+  })
+
+  test('six and then twelve bands are earned by three contacts on each', async () => {
+    // Counting a band from its first contact, or in place of three, hands out
+    // the two heaviest objectives there are for a third of the work.
+    const five = BANDS.slice(0, 5).flatMap((band) => contactsOn(band))
+    assert.deepEqual(await fromLog([...five, ...contactsOn('10m', 2)]), { multiplier: 1, earned: undefined })
+    assert.deepEqual(await fromLog([...five, ...contactsOn('10m', 3)]), { multiplier: 7, earned: 'Six bands (×6)' })
+    const eleven = BANDS.slice(0, 11).flatMap((band) => contactsOn(band))
+    assert.equal((await fromLog(eleven)).multiplier, 7)
+    // The first six count toward the twelve, so both are earned: 1 + 6 + 6.
+    assert.deepEqual(await fromLog([...eleven, ...contactsOn('23cm')]), { multiplier: 13, earned: 'Six bands (×6) · Twelve bands (×6)' })
+  })
+
+  test('multiple modes takes two of phone, CW and digital, and three earn no more', async () => {
+    // Two spellings of one mode are not two modes, and "making a QSO on all
+    // three modes does not increase this OM".
+    const on = (...modes: string[]) => fromLog(modes.map((mode, i) => contestQso(`K${i}AAA`, { band: '2m', mode })))
+    assert.deepEqual(await on('SSB', 'FM'), { multiplier: 1, earned: undefined })
+    assert.deepEqual(await on('CW', 'MCW'), { multiplier: 1, earned: undefined })
+    assert.deepEqual(await on('RTTY', 'PSK31'), { multiplier: 1, earned: undefined })
+    assert.deepEqual(await on('SSB', 'CW'), { multiplier: 3, earned: 'Multiple modes (×2)' })
+    assert.deepEqual(await on('SSB', 'CW', 'RTTY'), { multiplier: 3, earned: 'Multiple modes (×2)' })
+    // A contact with no mode is not a mode of its own.
+    assert.deepEqual(await on('SSB', ''), { multiplier: 1, earned: undefined })
+  })
+
+  test('contacts that earn no credit earn no objective either', async () => {
+    // Each of these is in the log and on a band or mode it would add.
+    const five = BANDS.slice(0, 5).flatMap((band) => contactsOn(band))
+    const [first, second] = contactsOn('10m', 2)
+    const none = { multiplier: 1, earned: undefined }
+    assert.deepEqual(await fromLog([...five, first, second, { ...second, uuid: 'again' }]), none, 'a duplicate')
+    assert.deepEqual(await fromLog([...five, ...contactsOn('17m')]), none, 'a barred band')
+    assert.deepEqual(await fromLog([...five, ...contactsOn('20m', 1, 'FT8')]), none, 'a barred mode')
+    assert.deepEqual(await fromLog([...five, ...contactsOn('other')]), none, 'no band the app knows')
+    const satellite = contactsOn('70cm').map((qso) => ({ ...qso, refs: [...(qso.refs as JSONValue[]), { type: 'satellite', ref: 'SO-50' }] }))
+    assert.deepEqual(await fromLog([...five, ...satellite]), none, 'satellites')
+  })
+
+  test('since 2027 the log decides those three, whatever the setup claims', async () => {
+    // The form has no box for them any more, so a claim saved by an earlier
+    // version could not be taken back and would inflate the score for good.
+    assert.equal(await totalWith({ ref: '2027', ...FROM_LOG }), 1)
+    const six = BANDS.slice(0, 6).flatMap((band) => contactsOn(band))
+    assert.equal((await fromLog(six, { ref: '2027', ...FROM_LOG })).multiplier, 7, 'and never counts twice')
+  })
+
+  test('up to 2026 they stay the claims the score was submitted with', async () => {
+    const all = [...BANDS.flatMap((band) => contactsOn(band)), ...contactsOn('20m', 1, 'CW')]
+    assert.deepEqual(await fromLog(all, { ref: '2026' }), { multiplier: 1, earned: undefined })
+    assert.equal(await totalWith({ ref: '2026', ...FROM_LOG }), 15)
   })
 
   test("a log is scored by its own running's objectives", async () => {
@@ -186,7 +252,7 @@ describe("Winter Field Day's own rules", () => {
     assert.equal(await totalWith(satellites), 6)
     // The 2026 list whole, at its published maximum.
     const { objectiveFullAltPower: _p, objectiveSstvImage: _s, objectiveCrossBandRepeater: _r, ...kept } = OBJECTIVES_2027
-    const all2026 = Object.fromEntries(Object.keys(kept).map((key) => [key, true]))
+    const all2026 = { ...Object.fromEntries(Object.keys(kept).map((key) => [key, true])), ...FROM_LOG }
     assert.equal(await totalWith({ ref: '2026', ...all2026, ...satellites }), 33)
   })
 
@@ -205,6 +271,7 @@ describe("Winter Field Day's own rules", () => {
     assert.deepEqual(await offered([{ type: 'wfd', ref: '2027' }]), Object.keys(OBJECTIVES_2027))
     const for2026 = await offered([{ type: 'wfd', ref: '2026' }])
     assert.equal(for2026.length, 12)
+    assert.ok(for2026.includes('objectiveSixBands'))
     assert.ok(for2026.includes('objectiveFmSatellite'))
     assert.ok(!for2026.includes('objectiveSstvImage'))
   })

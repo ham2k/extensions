@@ -38,7 +38,7 @@ import type {
 
 import { rulesNote, withRules, type ContestRules } from "@ham2k/lib-contest-rules"
 import { ALL_SECTIONS, CALL_AREA_FOR_SECTION, PREFIX_TO_LOCATION, stateForSection } from "./sections.ts"
-import { CLASS_REGEX, TYPE, WFDScorer, contestTitle, objectivesFor, refOfType } from "./scorer.ts"
+import { CLASS_REGEX, TYPE, WFDScorer, claimableObjectives, contestTitle, refOfType } from "./scorer.ts"
 import { nextRunningYear, relevanceFor, runningYear, winterFieldDayDate } from "./schedule.ts"
 import { tFor } from "./i18n.ts"
 
@@ -213,7 +213,9 @@ const ActivityHook = {
               // has no power multiplier and no separate bonus points, so these
               // are the whole of both.
               { type: 'markdown', text: t('objectivesNote') },
-              ...Object.keys(objectivesFor(year)).map((key) => ({
+              // Since 2027 the score works these out, so they have no box.
+              ...(year > 2026 ? [{ type: 'markdown' as const, text: t('objectivesFromLogNote') }] : []),
+              ...claimableObjectives(year).map((key) => ({
                 type: 'field' as const,
                 fieldType: 'checkbox' as const,
                 key,

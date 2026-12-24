@@ -8,6 +8,7 @@
   "ourSectionPlaceholder": "ENY",
   "objectivesHeader": "Objectives",
   "objectivesNote": "Each objective adds its own weight to your multiplier (1–6). Claim them on your submission too — HaLo totals them, it does not report them.",
+  "objectivesFromLogNote": "Six bands, twelve bands and multiple modes are counted from your log. The score shows them once you earn them.",
   "objectiveAltPower": "Station on alternative power — radios, laptops and accessories, all event (×1)",
   "objectiveFullAltPower": "100% on alternative power — lights, heating and appliances too; earns the one above as well (×2)",
   "objectiveAwayFromHome": "Away from home — more than ½ mile (×3)",
@@ -19,7 +20,7 @@
   "objectiveWinlink": "Winlink — send and receive over RF (×1)",
   "objectiveSpecialBulletin": "Copy the special bulletin (×1)",
   "objectiveSixBands": "Six bands — at least three contacts on each (×6)",
-  "objectiveTwelveBands": "Twelve bands — at least three contacts on each; earns six bands as well (×6)",
+  "objectiveTwelveBands": "Twelve bands — at least three contacts on each (×6)",
   "objectiveMultipleModes": "Multiple modes — at least two of phone, CW and digital (×2)",
   "objectiveQrp": "QRP — up to 10 W on phone, 5 W on CW and digital, all event (×4)",
   "objectiveSixContinuousHours": "Six continuous hours (×2)",
@@ -31,5 +32,9 @@
   "activityDescription": "The January field event, run in winter conditions",
   "modeCW": "CW",
   "modePhone": "Phone",
-  "modeData": "Digital"
+  "modeData": "Digital",
+  "earnedFromLog": "Earned from the log",
+  "earnedSixBands": "Six bands",
+  "earnedTwelveBands": "Twelve bands",
+  "earnedMultipleModes": "Multiple modes"
 }

@@ -8,6 +8,7 @@
   "ourSectionPlaceholder": "ENY",
   "objectivesHeader": "Objetivos",
   "objectivesNote": "Cada objetivo suma su propio peso al multiplicador (1–6). Recuerda reclamarlos al enviar tu log — HaLo los suma, no los reporta.",
+  "objectivesFromLogNote": "Seis bandas, doce bandas y varios modos se cuentan a partir de tu log. El puntaje los muestra cuando los consigues.",
   "objectiveAltPower": "Estación con energía alternativa — radios, portátiles y accesorios, todo el evento (×1)",
   "objectiveFullAltPower": "100% con energía alternativa — también luces, calefacción y electrodomésticos; incluye el anterior (×2)",
   "objectiveAwayFromHome": "Fuera de casa — a más de ½ milla (×3)",
@@ -19,7 +20,7 @@
   "objectiveWinlink": "Winlink — enviar y recibir por RF (×1)",
   "objectiveSpecialBulletin": "Copiar el boletín especial (×1)",
   "objectiveSixBands": "Seis bandas — al menos tres contactos en cada una (×6)",
-  "objectiveTwelveBands": "Doce bandas — al menos tres contactos en cada una; incluye las seis bandas (×6)",
+  "objectiveTwelveBands": "Doce bandas — al menos tres contactos en cada una (×6)",
   "objectiveMultipleModes": "Varios modos — al menos dos entre fonía, CW y digital (×2)",
   "objectiveQrp": "QRP — hasta 10 W en fonía, 5 W en CW y digital, todo el evento (×4)",
   "objectiveSixContinuousHours": "Seis horas continuas (×2)",
@@ -31,5 +32,9 @@
   "activityDescription": "El evento de campo de enero, en condiciones invernales",
   "modeCW": "CW",
   "modePhone": "Fonía",
-  "modeData": "Digital"
+  "modeData": "Digital",
+  "earnedFromLog": "Conseguidos en el log",
+  "earnedSixBands": "Seis bandas",
+  "earnedTwelveBands": "Doce bandas",
+  "earnedMultipleModes": "Varios modos"
 }
