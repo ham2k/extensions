@@ -23,21 +23,21 @@ webhooks, and HamAlert's alerts.
 
 ## What is here
 
-121 extensions, grouped by the manifest's own `category`:
+122 extensions, grouped by the manifest's own `category`:
 
 | directory | manifest `category` | n | of which |
 |---|---|--:|---|
 | `extensions/activities/` | `activity` | 21 | 18 ported built-ins, 3 new programs |
-| `extensions/contests/` | `contest` | 75 | 14 ported built-ins, 7 new contests, 49 QSO party events, 5 park events |
+| `extensions/contests/` | `contest` | 76 | 14 ported built-ins, 8 new contests, 49 QSO party events, 5 park events |
 | `extensions/awards/` | `award` | 2 | 2 new award checklists |
 | `extensions/lookups/` | `lookup` | 8 | 5 ported built-ins, 2 offline callsign sets, Partial Calls |
 | `extensions/spots/` | `spots` | 7 | 1 ported built-in, 6 new spotting sources |
 | `extensions/dashboard/` | `dashboard` | 7 | 1 ported built-in, 3 new panels, 3 SVG reference panels |
 | `extensions/integrations/` | `integration` | 2 | 1 new integration, Logbook of the World uploads |
-| **total** | | **121** | **39 ported, 79 new, 3 SVG reference panels** |
+| **total** | | **122** | **39 ported, 80 new, 3 SVG reference panels** |
 
-The 39 are the app's own extensions, ported one for one. The 79 are new:
-three activity programs, seven contests and events the app has never shipped
+The 39 are the app's own extensions, ported one for one. The 80 are new:
+three activity programs, eight contests and events the app has never shipped
 separately, five state-park
 events, six spotting sources, two award programs, Worked All States and
 DXCC checklists, two offline callsign sets, Partial Calls, a rate chart, a
@@ -175,6 +175,24 @@ band map, a contest map and Logbook of the World uploads:
   the sponsor's log robot. Cabrillo has no two-band
   category either, so a two-band entry claims no band and names its two on
   the SOAPBOX. Counties are suggested from Super Check History's file.
+
+- **`ham2k-rac-winter`** — the [RAC Canada Winter Contest](https://www.rac.ca/canadawinter/),
+  Radio Amateurs of Canada's CW and phone contest on eight bands, 160 to 2m,
+  one UTC day in late December, new here, from RAC's 2026 rules and its
+  Cabrillo specification (v3.4), both linked there. Its ref type,
+  `rac-winter`, is new and permanent. A station in Canada sends its province
+  or territory; a VEØ or `/MM`, and anyone outside Canada, a serial, which
+  counts itself, and the field the operator copies into follows the call. The
+  thirteen provinces and territories multiply per band and mode, and a log
+  with none is granted one. RAC wants what falls outside the entry's category
+  sent as a check log of its own, so a single-band or single-mode entry's
+  Cabrillo holds only the contacts it counts and a second file holds the rest.
+  RAC announces each year's date rather than a rule, so `src/schedule.ts`
+  lists the runnings and needs the next one added, with the manifest's
+  `relevance.dates`, when it is announced. Provinces are suggested from Super
+  Check History's file, then the lookup and earlier runnings, and the
+  callsign's prefix last, as a station that moves can keep its call. The
+  Canada Day contest shares the rules but is not offered here.
 
 - **`ki2d-ssb-sprint`** — the [North American SSB Sprint](https://ssbsprint.com),
   four hours on 20, 40 and 80m, written for the catalog from the sponsor's
@@ -512,7 +530,7 @@ yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
     in the order each first did, then `@OWNER` when the operation's `ownerCall`
     (extension API 21) names a station owner who is not one of them.
     `clubField` is the setup form's Club, seeded from the operator's profile,
-    and `cabrilloClub` the CLUB line it writes. Used by the seventeen contests
+    and `cabrilloClub` the CLUB line it writes. Used by the nineteen contests
     that write a Cabrillo log and by `lib-qso-party`.
   - `@ham2k/lib-contest-summary` — how a contest summary breaks its score down.
     `bandBreakdown` writes the band lines, each with its QSOs, points and

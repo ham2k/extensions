@@ -1,0 +1,62 @@
+{
+  "key": "ham2k-rac-winter",
+  "name": "RAC Canada Winter Contest",
+  "shortName": "RAC Winter",
+  "version": "0.1.0",
+  "description": "Work Canada and the world on CW and phone, 160m to 2m: province or territory from Canada, serial from everyone else; late December",
+  "category": "contest",
+  "icon": "leaf-maple",
+  "accentColor": "#D80621",
+  "api": 21,
+  "keywords": [
+    "contest",
+    "rac",
+    "canada",
+    "canadian",
+    "winter",
+    "province",
+    "cabrillo",
+    "canada winter",
+    "rac winter"
+  ],
+  "relevance": {
+    "dates": [
+      "2026-12-27"
+    ]
+  },
+  "hooks": [
+    "activity",
+    "adifFields",
+    "dataFile",
+    "export",
+    "keyerSets",
+    "ref:rac-winter",
+    "scoring"
+  ],
+  "domains": [
+    "supercheckhistory.com"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "@ham2k/lib-qson-cabrillo": "^1.2.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "Concurso RAC Canada Winter",
+      "description": "Trabaja Canadá y el mundo en CW y fonía, de 160 m a 2 m: provincia o territorio desde Canadá, número de serie desde el resto; finales de diciembre",
+      "keywords": [
+        "concurso",
+        "canadá",
+        "invierno",
+        "provincia"
+      ]
+    }
+  }
+}
