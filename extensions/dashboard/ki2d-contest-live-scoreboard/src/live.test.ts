@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { AUTH_REFUSED_WAIT_MS, CLOSED_WAIT_MS, Live, POST_EVERY_MS, attemptOf, contestRefOf, lastContactAt, totalsOf } from "./live.ts"
+import { AUTH_REFUSED_WAIT_MS, CLOSED_WAIT_MS, Live, POSTER_QUIET_MS, POSTER_STARTING_MS, POST_EVERY_MS, attemptOf, contestRefOf, lastContactAt, paneStatusOf, totalsOf } from "./live.ts"
 import type { FetchAnswer, PostRequest } from "./live.ts"
 
 const rule = (n: number, name: string, id: string) =>
@@ -328,4 +328,31 @@ test("the totals are the contest scorer's operation tally", () => {
 test("the log's last contact leaves out deleted ones", () => {
   assert.equal(lastContactAt([{ startAtMillis: 10 }, { startAtMillis: 30, deleted: true }, { startAtMillis: 20 }]), 20)
   assert.equal(lastContactAt([]), undefined)
+})
+
+// The pane's corner is the operator's only word on posting where the pane
+// is. When the app says the switch is off, nothing posts, whatever the
+// integration's last calls found; when it says on, the integration is on its
+// way however long the runtime has run. Only an app that does not say leaves
+// the pane to guess.
+test("the pane says what the app says of the switch, and guesses only where the app does not say", () => {
+  const start = Date.UTC(2026, 10, 28, 12, 0, 0)
+  const later = start + POSTER_STARTING_MS + 1000
+  const posted = { kind: "posted", at: later - 1000, score: 100 } as const
+  const fresh = { at: later - 1000 }
+
+  assert.deepEqual(paneStatusOf(false, fresh, posted, later, start), { kind: "idle" }, "off, though it posted a moment ago")
+  assert.deepEqual(paneStatusOf(false, undefined, undefined, start, start), { kind: "idle" }, "off, as the runtime starts")
+  assert.deepEqual(paneStatusOf(true, undefined, undefined, later, start), { kind: "posting" }, "on, before its first call")
+  assert.deepEqual(paneStatusOf(true, fresh, posted, later, start), posted)
+  assert.deepEqual(
+    paneStatusOf(true, { at: later - POSTER_QUIET_MS - 1, block: { kind: "noAccount" } }, posted, later, start),
+    { kind: "posting" },
+    "switched back on after a while off: its last calls are no word on now",
+  )
+
+  assert.deepEqual(paneStatusOf(undefined, undefined, undefined, start + 1000, start), { kind: "posting" })
+  assert.deepEqual(paneStatusOf(undefined, undefined, undefined, later, start), { kind: "idle" })
+  assert.deepEqual(paneStatusOf(undefined, fresh, posted, later, start), posted)
+  assert.deepEqual(paneStatusOf(undefined, { at: later - POSTER_QUIET_MS - 1 }, posted, later, start), { kind: "idle" })
 })

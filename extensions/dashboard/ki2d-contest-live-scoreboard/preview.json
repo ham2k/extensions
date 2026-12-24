@@ -17,6 +17,8 @@
     { "label": "wide", "width": 640, "height": 300 },
     { "label": "contest, no export to find its board", "config": { "board": "" }, "operation": { "uuid": "op-preview", "stationCall": "N7US", "refs": [{ "type": "cwt", "contest": true }] } },
     { "label": "contest, board named", "operation": { "uuid": "op-preview", "stationCall": "N7US", "refs": [{ "type": "cwt", "contest": true }] } },
+    { "label": "posting switched on", "operation": { "uuid": "op-preview", "stationCall": "N7US" }, "args": { "integrationOn": true } },
+    { "label": "posting switched off", "operation": { "uuid": "op-preview", "stationCall": "N7US" }, "args": { "integrationOn": false } },
     { "label": "board unreadable", "config": { "board": "https://contestonlinescore.com/scoreboard/" } },
     { "label": "no contest", "config": { "board": "" } },
     { "label": "no contest, teal", "config": { "board": "", "theme": "teal" } },

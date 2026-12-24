@@ -127,6 +127,34 @@ export type PostState =
   | { kind: "closed"; message: string }
   | { kind: "failed"; at: number; message: string }
 
+/// How long a pane takes the integration as posting before its first call
+/// about the operation, when the app does not say whether it is on; and how
+/// long a quiet integration may go before a pane takes it as stopped.
+export const POSTER_STARTING_MS = 20 * 1000
+export const POSTER_QUIET_MS = 3 * 60 * 1000
+
+/// What a pane says of posting in an operation. `on` is the app's word for
+/// whether the integration is switched on there (`integrationOn`); without it,
+/// an older app's, the pane guesses from the integration's calls: on its way
+/// only for as long as the first call after the runtime starts takes, since
+/// any longer a pane in an operation it was never switched on in would say it
+/// posts where nothing does. `seen` is the integration's last call about the
+/// operation, and what it found blocking a post; `held` what posting left.
+/// A call older than the integration goes quiet for is no word on posting
+/// now: switched back on after a while off, it is on its way.
+export function paneStatusOf(
+  on: boolean | undefined,
+  seen: { at: number; block?: PostState } | undefined,
+  held: PostState | undefined,
+  now: number,
+  startedAt: number,
+): PostState {
+  if (on === false) return { kind: "idle" }
+  if (!seen) return on || now - startedAt < POSTER_STARTING_MS ? { kind: "posting" } : { kind: "idle" }
+  if (now - seen.at > POSTER_QUIET_MS) return on ? { kind: "posting" } : { kind: "idle" }
+  return seen.block ?? held ?? { kind: "posting" }
+}
+
 interface Posted {
   at: number
   /// What the attempt was made with: a refusal holds only while these stay.

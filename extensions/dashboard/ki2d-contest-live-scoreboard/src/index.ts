@@ -11,9 +11,9 @@
 // the operation is open and its log has a contact in the last six hours,
 // whether or not a pane is on screen, and whether or not the score moved:
 // the board greys a score not updated lately.
-// The operator switches it on per operation, on that device, in the
-// operation's Integrations dialog, where its settings button holds the
-// interval and the breakdown. What keeps it from posting is raised once as a
+// The operator switches it on per operation, on that device, in the pane's
+// settings or the operation's Integrations dialog, with the interval and the
+// breakdown beside the switch. What keeps it from posting is raised once as a
 // notice, for an operator with no pane open. The password the board knows
 // the callsign by is kept in the `account` hook.
 //
@@ -49,7 +49,7 @@ import type { PanelColors } from "@ham2k/lib-panel-themes"
 import { tFor } from "./i18n.ts"
 import { HeaderStore } from "./header.ts"
 import type { LogHeader } from "./header.ts"
-import { DEFAULT_INTERVAL, LIVE_WITHIN_MS, Live, POST_INTERVALS, attemptOf, contestRefOf, lastContactAt, messageOf, totalsOf } from "./live.ts"
+import { DEFAULT_INTERVAL, LIVE_WITHIN_MS, Live, POSTER_QUIET_MS, POST_INTERVALS, attemptOf, contestRefOf, lastContactAt, messageOf, paneStatusOf, totalsOf } from "./live.ts"
 import type { ContestRef, PostState } from "./live.ts"
 import { FALLBACK_COLORS, FALLBACK_ENVIRONMENT, scoreboardScene } from "./scene.ts"
 import type { SceneContent, SceneEnvironment } from "./scene.ts"
@@ -219,6 +219,9 @@ interface Placement {
   /// was picked on; empty for their own.
   category: string
   categoryBoard: string
+  /// Whether the poster is on in the operation, as the app says
+  /// (`integrationOn`); absent from an app that does not say.
+  integrationOn?: boolean
   /// The board the pane shows, once it is known: where its title links to.
   boardId?: string
   cabrilloId?: string
@@ -233,7 +236,7 @@ interface Placement {
 
 function compose(p: Placement): SceneContent {
   const t = p.t
-  const post = postStatus(p.uuid)
+  const post = postStatus(p.uuid, p.integrationOn)
   const status = { text: statusLine(post, t), alert: ALERTS.has(post.kind) }
 
   if (p.boardInput && !p.named) return { message: t("boardUnreadable", { input: p.boardInput }), status }
@@ -415,22 +418,13 @@ function learnFromExport(uuid: string, operation: Qso, contest: ContestRef, qsos
   return { exported, header: exported.log ? logHeaders.set(uuid, operation, contest, qsos, exported.log) : undefined }
 }
 
-/// What the integration last found of each operation's posting, and when:
-/// one switched off for an operation stops calling about it, and a pane says
-/// so once it has been quiet a while. Where it is on, the host calls about the
-/// operation as the runtime starts, so a pane takes it as on its way only for
-/// as long as that first call takes; any longer, and a pane in an operation it
-/// was never switched on in says it posts where nothing does.
+/// What the integration last found of each operation's posting, and when
+/// (`paneStatusOf`).
 const observed = new Map<string, { at: number; block?: PostState }>()
-const POSTER_QUIET_MS = 3 * 60 * 1000
-const POSTER_STARTING_MS = 20 * 1000
 const startedAt = Date.now()
 
-function postStatus(uuid: string): PostState {
-  const seen = observed.get(uuid)
-  if (!seen) return Date.now() - startedAt < POSTER_STARTING_MS ? { kind: "posting" } : { kind: "idle" }
-  if (Date.now() - seen.at > POSTER_QUIET_MS) return { kind: "idle" }
-  return seen.block ?? live.postState(uuid) ?? { kind: "posting" }
+function postStatus(uuid: string, on: boolean | undefined): PostState {
+  return paneStatusOf(on, observed.get(uuid), live.postState(uuid), Date.now(), startedAt)
 }
 
 /// The posting interval in minutes: one the integration offers, or the default.
@@ -506,6 +500,9 @@ export const ScoreboardPanel: PanelHook = {
         description: t("panelDescription"),
         icon: manifest.icon,
         on: ["tick:60", "operation"],
+        // Its switch for the operation, and its interval and breakdown, in the
+        // pane's settings; `integrationOn` in each render.
+        integration: "poster",
         // The category picked from the pane's menu, and the board it was picked on.
         config: ["category", "categoryBoard"],
         form: [
@@ -551,6 +548,7 @@ export const ScoreboardPanel: PanelHook = {
       named,
       category: str(args.config?.category),
       categoryBoard: str(args.config?.categoryBoard),
+      integrationOn: args.integrationOn,
       cabrilloId,
       exportError,
       environment: (args.environment as SceneEnvironment | undefined) ?? FALLBACK_ENVIRONMENT,

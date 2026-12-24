@@ -38,7 +38,7 @@
 // of `{"call", "freq" (kHz), "mode", "age" (minutes), "worked", "isSelf", "notices", "their"}`, or
 // `{"generate": 40, "band": "20m", "seed": 1}` for a made-up crowd), `annotations` (what
 // `ctx.getBandAnnotations` answers, as band annotations with `fromHz`, `toHz`, `type`, `label`…), `app`
-// (the app's brightness), `locale`, `width`, `height` and `label`. SIZES (`360x520,220x150`) and LOCALES (`en,es`) in the
+// (the app's brightness), `locale`, `width`, `height`, `label`, and `args`, more render arguments (`integrationOn`). SIZES (`360x520,220x150`) and LOCALES (`en,es`) in the
 // environment replace the default grid, and PREVIEW_CASES names a JSON file whose `cases` go
 // first, for a look at data that stays out of the repository (a real log, say).
 
@@ -277,7 +277,7 @@ function argsFor(c, index, panelKey) {
     brightness: c.app, colors: colors[c.app], typography, locale: c.locale, textDirection: "ltr", devicePixelRatio: 2, reducedMotion: false, highContrast: false,
   }
   const qsos = c.contacts ? contactRun(c.contacts, now) : (c.qsos ?? []).map(({ ago, ...q }) => (ago == null ? q : { ...q, startAtMillis: Math.round(now - ago * 60000) }))
-  const args = { environment, clock: { nowMillis: now, realNowMillis: now }, instanceId: `case-${index}`, panelKey, operation: c.operation ?? {}, qso: c.qso, qsoCount: qsos.length, config: c.config ?? {}, reason: "preview" }
+  const args = { environment, clock: { nowMillis: now, realNowMillis: now }, instanceId: `case-${index}`, panelKey, operation: c.operation ?? {}, qso: c.qso, qsoCount: qsos.length, config: c.config ?? {}, reason: "preview", ...c.args }
   const ctx = { online: true, locale: c.locale, distanceUnits: "kilometers", getQsos: async () => qsos, getSpots: async options => boardFor(c, now, options),
     getBandAnnotations: async ({ band }) => (c.annotations ?? []).map(a => ({ source: "user", importance: "primary", band: bandForFrequency(a.fromHz / 1000), ...a })).filter(a => a.band === band) }
   const radio = loaded.useRadio({ ...c, index })
