@@ -52,6 +52,8 @@ test("the categories map onto the board's class", () => {
     overlay: "ROOKIE",
   })
   assert.equal(scoreClass({ "CATEGORY-BAND": "20M" }).bands, "20M")
+  const transmitters = (value: string) => scoreClass({ "CATEGORY-OPERATOR": "MULTI-OP", "CATEGORY-TRANSMITTER": value }).transmitter
+  assert.deepEqual(["ONE", "TWO", "LIMITED", "UNLIMITED", "MULTI", "SINGLE", ""].map(transmitters), ["ONE", "TWO", "TWO", "UNLIMITED", "UNLIMITED", "ONE", "ONE"])
   assert.equal(scoreClass({ "CATEGORY-MODE": "MIXED" }).mode, "MIXED")
 })
 

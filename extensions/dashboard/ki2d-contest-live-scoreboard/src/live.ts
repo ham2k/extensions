@@ -27,7 +27,7 @@ import type { JSONValue, OperationScores, ScoreTally } from "@ham2k/extension-sd
 
 import { POST_URL, basicAuth, readAnswer, scoreXml } from "./post.ts"
 import type { PostAnswer, Qth, Totals } from "./post.ts"
-import { SITE, candidateOrder, contestIdOf, parseBoard, parseContestRules, parseContests, rulesFor, sameContest } from "./scoreboard.ts"
+import { SITE, candidateOrder, contestIdOf, isBoardOf, parseBoard, parseContestRules, parseContests, rulesFor } from "./scoreboard.ts"
 import type { Board, ContestRules } from "./scoreboard.ts"
 
 /// The intervals the integration offers, in minutes, and the one it starts with.
@@ -303,7 +303,8 @@ export class Live {
           const contests = parseContests(front.body)
           if (!contests.length) throw new Error("the board's list of contests could not be read")
           // The front page is itself a board; a contest it shows needs no search.
-          const shown = sameContest(contestIdOf(front.body), cabrilloId) ? contests.find((contest) => contest.selected) : undefined
+          const selected = contests.find((contest) => contest.selected)
+          const shown = isBoardOf(contestIdOf(front.body), selected?.name, cabrilloId) ? selected : undefined
           let id = shown?.id
           let closed = shown?.state === "closed"
           if (!id) {
@@ -325,7 +326,7 @@ export class Live {
                 unread++
                 return undefined
               })
-              if (sameContest(board?.contestId, cabrilloId)) {
+              if (isBoardOf(board?.contestId, contest.name, cabrilloId)) {
                 id = contest.id
                 closed = contest.state === "closed"
                 break

@@ -241,25 +241,37 @@ export function parseContestRules(html: string): ContestRules[] {
 }
 
 /// Where Ham2K's Cabrillo ids and the board's differ. Everything else matches
-/// once case is set aside.
-const ALIASES: Record<string, string> = {
-  "CWOPS-CWT": "CW-OPS",
-  "ARRL-FD": "ARRL-FIELD-DAY",
+/// once case is set aside. A [name] tells apart contests the board gives one
+/// id: both of RAC's are `RAC` there, `RAC Winter` and `RAC Canada Day`.
+const ALIASES: Record<string, { id: string; name?: string }> = {
+  "CWOPS-CWT": { id: "CW-OPS" },
+  "ARRL-FD": { id: "ARRL-FIELD-DAY" },
+  "CANADA-WINTER": { id: "RAC", name: "RAC Winter" },
+  "CANADA-DAY": { id: "RAC", name: "RAC Canada Day" },
+}
+
+/// A Cabrillo id as the board has it.
+function onBoard(cabrilloId: string): { id: string; name?: string } {
+  const upper = cabrilloId.trim().toUpperCase()
+  return ALIASES[upper] ?? { id: upper }
 }
 
 /// The board's own spelling of a Cabrillo id, with the rules it keeps for
 /// it; undefined when the board does not take the contest.
 export function rulesFor(rules: ContestRules[], cabrilloId: string): ContestRules | undefined {
-  const upper = cabrilloId.trim().toUpperCase()
-  const wanted = ALIASES[upper] ?? upper
-  return rules.find((rule) => rule.contestId.toUpperCase() === wanted)
+  const { id, name } = onBoard(cabrilloId)
+  const matching = rules.filter((rule) => rule.contestId.toUpperCase() === id)
+  return (name && matching.find((rule) => namedAlike(rule.name, name))) || matching[0]
 }
 
-/// Whether two Cabrillo ids name the same contest on the board.
-export function sameContest(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b) return false
-  const norm = (id: string) => ALIASES[id.trim().toUpperCase()] ?? id.trim().toUpperCase()
-  return norm(a) === norm(b)
+/// Whether a board is a contest's: [boardContestId] is the id the board's page
+/// links its tools with, and [boardName] the contest as the picker names it,
+/// which is asked only where the id alone would also fit another contest.
+export function isBoardOf(boardContestId: string | undefined, boardName: string | undefined, cabrilloId: string): boolean {
+  if (!boardContestId) return false
+  const { id, name } = onBoard(cabrilloId)
+  if (onBoard(boardContestId).id !== id) return false
+  return !name || namedAlike(boardName ?? "", name)
 }
 
 /// The order to open the picker's contests in, looking for one: those on

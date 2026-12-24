@@ -179,6 +179,24 @@ test("the board is found by name first, then among the contests on the air, comi
   assert.equal(await live.findBoard("ARRL-DX-CW"), undefined)
 })
 
+test("a RAC Winter score is posted under the board's id, and shown on its own board, not Canada Day's", async () => {
+  const rac = (selected: string) =>
+    `<select name='contest_id'>${[["7", "Closed: RAC Canada Day"], ["8", "Coming: RAC Winter"]].map(([id, name]) => `<option value='${id}'${id === selected ? " selected" : ""}>${name}</option>`).join("")}</select><a href="x?contest=RAC">x</a>`
+  const list = () => ({ status: 200, body: `<table>${rule(326, "RAC Canada Day", "RAC")}${rule(327, "RAC Winter", "RAC")}</table>` })
+  const answer = (url: string) => {
+    if (url.endsWith("/post/")) return { status: 200, body: OK }
+    return { status: 200, body: rac(url.endsWith("contest_id=8") ? "8" : "7") }
+  }
+  const { live, attempt, posts } = harness(answer, list)
+  assert.equal((await attempt({ headers: { CONTEST: "CANADA-WINTER" } }))?.kind, "posted")
+  assert.match(posts()[0].body ?? "", /<contest>RAC<\/contest>/)
+  assert.equal(await live.findBoard("CANADA-WINTER"), "8")
+  assert.equal(await live.findBoard("CANADA-DAY"), "7")
+  // With only the other contest's board up, there is none to show.
+  const july = harness((url) => ({ status: 200, body: rac(url ? "7" : "").replace(/<option value='8'.*?<\/option>/, "") }), list)
+  assert.equal(await july.live.findBoard("CANADA-WINTER"), undefined)
+})
+
 test("a contest not found is looked for again within minutes, and a picker that cannot be read is a failure", async () => {
   let front = `${picker("3")}<a href="x?contest=SPRINT">x</a>`
   const { live, advance } = harness((url) => ({ status: 200, body: url.endsWith("/scoreboard/") ? front : `${picker("1")}<a href="x?contest=OTHER">x</a>` }))

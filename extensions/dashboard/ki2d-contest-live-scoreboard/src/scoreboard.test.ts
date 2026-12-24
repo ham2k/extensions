@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { boardUrl, candidateOrder, categoryView, contestIdFromInput, neighborhood, parseBoard, parseContestRules, rulesFor, sameContest } from "./scoreboard.ts"
+import { boardUrl, candidateOrder, categoryView, contestIdFromInput, isBoardOf, neighborhood, parseBoard, parseContestRules, rulesFor } from "./scoreboard.ts"
 
 /// A board page cut to the shape contestonlinescore.com serves: the picker,
 /// the tool links naming the contest, and a table per category whose header
@@ -139,8 +139,21 @@ test("the contest list gives the board's spelling and multiplier types", () => {
   assert.equal(rulesFor(rules, "CWOPS-CWT")?.contestId, "CW-Ops")
   assert.deepEqual(rulesFor(rules, "ARRL-FD")?.multTypes, [])
   assert.equal(rulesFor(rules, "NAQP-CW"), undefined)
-  assert.ok(sameContest("CW-Ops", "CWOPS-CWT"))
-  assert.ok(!sameContest("CW-Ops", undefined))
+  assert.ok(isBoardOf("CW-Ops", "CWops Mini-CWT 1", "CWOPS-CWT"))
+  assert.ok(!isBoardOf(undefined, "CWops Mini-CWT 1", "CWOPS-CWT"))
+})
+
+test("RAC's two contests, which the board gives one id, are told apart by name", () => {
+  const row = (n: number, name: string) => `<tr class='tbl1'><td>${n}</td><td>${name}</td><td>RAC</td><td>Provinces</td><td></td><td>state</td><td></td></tr>`
+  const rules = parseContestRules(`<table>${row(326, "RAC Canada Day")}${row(327, "RAC Winter")}</table>`)
+  assert.deepEqual(rulesFor(rules, "CANADA-WINTER"), { contestId: "RAC", name: "RAC Winter", multTypes: ["state"] })
+  assert.equal(rulesFor(rules, "CANADA-DAY")?.name, "RAC Canada Day")
+  // Renamed on the board, it still posts: the id is what a post carries.
+  assert.equal(rulesFor(parseContestRules(`<table>${row(1, "Canadian Winter")}</table>`), "CANADA-WINTER")?.contestId, "RAC")
+  assert.ok(isBoardOf("RAC", "RAC Winter", "CANADA-WINTER"))
+  assert.ok(!isBoardOf("RAC", "RAC Canada Day", "CANADA-WINTER"))
+  assert.ok(!isBoardOf("RAC", undefined, "CANADA-WINTER"))
+  assert.ok(!isBoardOf("CQ-WW-CW", "RAC Winter", "CANADA-WINTER"))
 })
 
 test("a board is named by its number or its link", () => {

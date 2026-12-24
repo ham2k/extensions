@@ -60,7 +60,9 @@ const OVERLAYS = new Set(["TB-WIRES", "ROOKIE", "CLASSIC", "WIRE-ONLY"])
 
 /// The board's `<class>` from the Cabrillo categories. A category the log
 /// leaves out takes the most common entry: single operator, unassisted, one
-/// transmitter, all bands.
+/// transmitter, all bands. `MULTI`, which RAC's and Ohio State Parks on the
+/// Air's logs say of a multi-transmitter station, is Cabrillo's own
+/// `UNLIMITED`.
 export function scoreClass(headers: Record<string, string>): ScoreClass {
   const value = (tag: string) => (headers[tag] ?? "").trim().toUpperCase()
 
@@ -72,7 +74,7 @@ export function scoreClass(headers: Record<string, string>): ScoreClass {
 
   const transmitter = value("CATEGORY-TRANSMITTER")
   const transmitters =
-    transmitter === "UNLIMITED" ? "UNLIMITED" : transmitter === "TWO" || transmitter === "LIMITED" ? "TWO" : "ONE"
+    transmitter === "UNLIMITED" || transmitter === "MULTI" ? "UNLIMITED" : transmitter === "TWO" || transmitter === "LIMITED" ? "TWO" : "ONE"
 
   const band = value("CATEGORY-BAND")
   const bands = !band || band === "ALL" ? "ALL" : BAND_NAMES[band] ?? (/^\d+(\.\d+)?M$/.test(band) ? band : "ALL")
