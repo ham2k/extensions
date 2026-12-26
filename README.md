@@ -391,9 +391,10 @@ band map, a contest map and Logbook of the World uploads:
 - **`ham2k-lotw`** pushes contacts to ARRL's
   [Logbook of the World](https://lotw.arrl.org) from Exports, signed with the
   operator's TQSL certificates: up to three in one account, one per
-  callsign, each offered as a destination for its own call (extension API
-  32: the `certificate` account field, whose key the app keeps, and
-  `host.sign`; a binary `host.fetch` body with `redirect: "error"`). Written
+  callsign, each offered as a destination for its own call. It asks for
+  up to 2,500 contacts per upload (extension API 35: transfer `chunkSize`
+  and `timeLimitMillis`),
+  signing each with `host.sign` and the key the app keeps. Written
   by Robert Jackson, N1RWJ, as his LoTW upload preview, and ported here. It
   compresses with [fflate](https://github.com/101arrowz/fflate), whose
   licence ships in its `assets/`.

@@ -134,7 +134,35 @@ test('composes the account, signing and binary transport for a chasing push', as
   assert.ok(f.signing.signSha1.mock.calls.some((call) => call.arguments[0] === vector.canonical))
 })
 
-test('a lost upload reply stops without retrying or exposing provider errors', async () => {
+test('a timeout retries the identical signed file once, without re-signing', async () => {
+  const f = fixture()
+  f.host.fetch.mock.mockImplementationOnce(async () => {
+    throw new Error('TimeoutException: response lost')
+  })
+  const hook = createLotwTransferHook(f.connection)
+  assert.deepEqual(
+    await hook.push(
+      {
+        service: 'lotw',
+        stationCall: 'W1AW',
+        destination: { id: 'w1aw', stationCall: 'W1AW' },
+        records: [record()],
+      },
+      context,
+    ),
+    [{ uuid: 'chasing-contact' }],
+  )
+  assert.equal(f.signing.signSha1.mock.callCount(), 1)
+  assert.equal(f.signing.gzip.mock.callCount(), 1)
+  assert.equal(f.host.fetch.mock.callCount(), 2)
+  const [first, retry] = f.host.fetch.mock.calls.map((call) => call.arguments[1])
+  assert.ok(first?.body instanceof Uint8Array)
+  assert.equal(retry?.body, first.body)
+  assert.deepEqual(retry?.headers, first.headers)
+  assert.match(Buffer.from(first.body).toString('ascii'), /filename="Ham2K-W1AW-20270101-000000-000Z-1QSO\.tq8"/)
+})
+
+test('an unrecognized provider error stops without retrying or exposing its text', async () => {
   const f = fixture()
   f.host.fetch.mock.mockImplementation(async () => {
     throw new Error('provider detail')
@@ -152,7 +180,7 @@ test('a lost upload reply stops without retrying or exposing provider errors', a
     ),
     {
       message:
-        /^LoTW upload unconfirmed \(Upload request failed after \d+ ms\)\. LoTW may have received the file\. Check Your Account → Your Activity in LoTW before retrying\.$/,
+        /^LoTW upload unconfirmed \(Upload request failed after \d+ ms\)\. Check Your Account → Your Activity for Ham2K-W1AW-20270101-000000-000Z-1QSO\.tq8 before retrying\. It may still be queued; only processed files appear there\.$/,
     },
   )
   assert.equal(f.host.fetch.mock.callCount(), 1)

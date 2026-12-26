@@ -23,6 +23,7 @@ import {
   LotwContactProblem,
   type LotwSigningPort,
   type LotwStation,
+  maxLotwContacts,
   shown,
   US_ENTITIES,
 } from './signing.ts'
@@ -51,10 +52,6 @@ interface PreparedContact {
 }
 
 const service = 'lotw'
-const chunkSize = 25
-// Core stops a chunk at 60 seconds. Keep time for its bridge and write-back,
-// and shorten each HTTP timeout as this chunk spends its own budget.
-const pushBudgetMillis = 45_000
 // Less than this left, and an upload is not started: it would time out
 // after LoTW may have taken it, which reads as an uncertain result.
 const minimumUploadMillis = 5_000
@@ -210,7 +207,7 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
   return {
     label: 'Logbook of the World',
     description: 'Send contacts to LoTW’s processing queue.',
-    services: [{ key: service, label: 'Logbook of the World' }],
+    services: [{ key: service, label: 'Logbook of the World', chunkSize: maxLotwContacts }],
     async suggestPushes({ scope }: PushSuggestionsRequest, _ctx: HookContext) {
       if (lotwScopeSelection(scope) === null) return []
       return [
@@ -245,7 +242,8 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
       if (rows.length === 0 && wanted.length > 0 && failure !== undefined) throw failure
       return rows
     },
-    async push(request, ctx) {
+    // API 35 supplies the deadline; the published 1.34 SDK lacks the field.
+    async push(request: PushRequest & { timeLimitMillis?: number }, ctx) {
       if (active) throw new Error('A LoTW upload is already running.')
       if (!ctx.online) throw new Error('Connect to the internet before uploading to LoTW.')
       active = true
@@ -253,7 +251,10 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
         const started = elapsedNowMillis()
         const connection = await ports.connect(ctx, request.destination?.stationCall)
         const stationCall = verifyDestination(request, connection)
-        if (request.records.length > chunkSize) throw new Error(invalid)
+        if (request.records.length > maxLotwContacts) throw new Error(invalid)
+        // The app starts its timer before the hook runs. Leave room for the
+        // queue and the return trip. Without a supplied limit a call has a minute.
+        const pushBudgetMillis = (request.timeLimitMillis ?? 60_000) - 15_000
         // One result per record, in order. A contact LoTW would refuse gets
         // its reason and stays unsent; the others in the chunk still go.
         const results = new Map<string, PushRecordResult>()
@@ -278,62 +279,59 @@ export function createLotwTransferHook(ports: LotwTransferPorts) {
             groups.push({ station, contacts: [contact] })
           }
         }
-        // Sign the whole chunk before the first upload, so a failure here
-        // cannot leave it partly sent. Every contact was checked above, so
-        // what fails now is the certificate or the signer, not a contact.
-        const files: Uint8Array[] = []
-        try {
-          for (const { station, contacts } of groups) {
-            files.push(
-              await buildSignedTq8(
-                connection.signing,
-                station,
-                contacts,
-                connection.realNowMillis(),
-              ),
+        if (!groups.length) return [...results.values()]
+        const timeLeft = () => {
+          const left = pushBudgetMillis - (elapsedNowMillis() - started)
+          if (!Number.isFinite(left) || left < minimumUploadMillis || left > pushBudgetMillis) {
+            throw new LotwNotSentError(
+              'Signing these contacts took too long, so nothing was sent to LoTW. Push again.',
             )
           }
+          return left
+        }
+        let file: Uint8Array
+        try {
+          const { signing } = connection
+          file = await buildSignedTq8(
+            {
+              certificate: signing.certificate,
+              signSha1(text) {
+                // A timed-out hook can keep running. Stop signing as soon as
+                // there is no longer time to submit the entire file.
+                timeLeft()
+                return signing.signSha1(text)
+              },
+              gzip: (text) => signing.gzip(text),
+            },
+            groups,
+            connection.realNowMillis(),
+          )
         } catch (error) {
-          // A key the app no longer holds is the operator's to fix, in words of its own.
-          if (error instanceof LotwAccountProblem) throw error
+          if (error instanceof LotwAccountProblem || error instanceof LotwNotSentError) throw error
           throw new Error(
             `Could not sign the contacts with the LoTW certificate for ${stationCall}. Test the LoTW account in its settings.`,
           )
         }
-        const remaining = () => pushBudgetMillis - (elapsedNowMillis() - started)
-        const transport: LotwUploadTransport = (request) => {
-          const left = remaining()
-          if (!Number.isFinite(left) || left <= 0 || left > pushBudgetMillis) {
-            throw new LotwNotSentError(
-              'The LoTW upload ran out of time before it was sent. Push again.',
-            )
-          }
-          return connection.transport({ ...request, timeout: Math.min(request.timeout, left) })
+        // Your Activity lists the filename only once LoTW processes the file.
+        const stamp = new Date(connection.realNowMillis())
+          .toISOString()
+          .replace(/[-:]/g, '')
+          .replace(/[T.]/g, '-')
+        const count = groups.reduce((sum, group) => sum + group.contacts.length, 0)
+        const filename = `Ham2K-${stationCall.replaceAll('/', '-')}-${stamp}-${count}QSO.tq8`
+        const uploadStarted = elapsedNowMillis()
+        const result = await uploadLotwTq8(file, filename, connection.transport, timeLeft)
+        // A throw stops later chunks and leaves this file without receipts.
+        if (result.state === 'rejected') {
+          throw new Error(
+            `LoTW refused the upload${result.message ? ` (“${result.message}”)` : ''}. Check the certificate in the LoTW account settings and review the contacts before trying again.`,
+          )
         }
-        for (const [index, file] of files.entries()) {
-          if (remaining() < minimumUploadMillis) {
-            throw new Error(
-              index === 0
-                ? 'Signing these contacts took too long, so nothing was sent to LoTW. Push again.'
-                : 'Time ran out partway through this LoTW upload. Push again to send the rest.',
-            )
-          }
-          const uploadStarted = elapsedNowMillis()
-          const result = await uploadLotwTq8(file, transport)
-          // Throwing stops core from sending later chunks. Core deliberately
-          // records no receipts for this chunk, including any earlier
-          // accepted location batches; an operator retry can replay them.
-          if (result.state === 'rejected') {
-            throw new Error(
-              `LoTW refused the upload${result.message ? ` (“${result.message}”)` : ''}. Check the certificate in the LoTW account settings and review the contacts before trying again.`,
-            )
-          }
-          if (result.state === 'unknown') {
-            const elapsed = Math.round(elapsedNowMillis() - uploadStarted)
-            throw new Error(
-              `LoTW upload unconfirmed (${result.detail} after ${elapsed} ms). LoTW may have received the file. Check Your Account → Your Activity in LoTW before retrying.`,
-            )
-          }
+        if (result.state === 'unknown') {
+          const elapsed = Math.round(elapsedNowMillis() - uploadStarted)
+          throw new Error(
+            `LoTW upload unconfirmed (${result.detail} after ${elapsed} ms). Check Your Account → Your Activity for ${filename} before retrying. It may still be queued; only processed files appear there.`,
+          )
         }
         // This is queue acceptance, not QSL confirmation. LoTW issues no
         // per-contact id; core records the time/hash/revision under transfer.
