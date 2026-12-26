@@ -466,7 +466,9 @@ never goes down as versions go up, so it refuses a release whose `api`
 differs from the newest version in its minor line, is lower than an earlier
 version's, or is higher than a later one's. The old line can still take a
 patch for the apps that speak only its level. A level HaLo has not released
-yet is taken on `unstable` and `bleeding` only, until a Next build ships it.
+yet, the one after the catalog's own, is taken on every channel, `stable`
+included: only an app that already speaks it is offered the release, and
+older apps go on getting the newest one they can run.
 
 ## Layout
 

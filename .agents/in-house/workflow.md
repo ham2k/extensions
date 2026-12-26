@@ -160,7 +160,9 @@ done
 - **`api` rises only with a new minor version**, never in a patch: the
   catalog refuses a release whose `api` differs from its minor line's newest
   version (README, *What is published*). An open level, one HaLo has not yet
-  shipped in a Next build, publishes to `unstable` or `bleeding` only.
+  shipped in a Next build, publishes on any channel, `stable` included: the
+  catalog takes the level after its own, and only apps that speak it are
+  offered the release.
 - **the pre-loaded set** also ships packaged inside the app. The list is
   halo-dist's `app/assets/preloaded-extensions/index.json`, read from its
   current `main` (`git -C ~/Work/ham2k/halo-dist show
