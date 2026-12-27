@@ -8,11 +8,18 @@ type RadioHost = {
   setRadioConnection?(args: { id: string; selection?: string; connected: boolean }): Promise<PanelRadioResult>; listRadios?(): Promise<PanelRadioState[]>
   readRadio(id?: string): Promise<PanelRadioState | null>; setRadio(args: PanelRadioSet): Promise<PanelRadioResult>; setRadioSpectrum?(args: PanelRadioSpectrumSet): Promise<PanelRadioResult>
   kvGet?(key: string): Promise<JSONValue | null>; kvSet?(key: string, value: JSONValue): Promise<void>
+  /** The logging radio's settings dialog (extension API 36), ahead of an SDK release naming it. */
+  showRadioSettings?(args: { id: string; selection?: string }): Promise<PanelRadioResult>
 }
+/** A radio's clarifiers as an app at extension API 36 reads and sets them, ahead of an SDK release naming them. */
+type RitXit = { rit: boolean; xit: boolean; ritHz: number; xitHz: number; shared: boolean; canSwitchRit?: boolean; canSwitchXit?: boolean }
+type RitXitSet = { rit?: boolean; xit?: boolean; ritHz?: number; xitHz?: number }
+type RadioState = PanelRadioState & { ritXit?: RitXit | null }
 const en = {
-  connect: 'Connect', disconnect: 'Disconnect', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge', filterPreset: 'Receive filter width', compression: 'COMP', alc: 'ALC',
+  connect: 'Connect', disconnect: 'Disconnect', radioSettings: 'Settings for', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge', filterPreset: 'Receive filter width', compression: 'COMP', alc: 'ALC',
+  rit: 'RIT', xit: 'XIT', ritToggle: 'RIT on or off', xitToggle: 'XIT on or off', clarifierOffset: 'Clarifier offset', clarifierDown: 'Clarifier down', clarifierUp: 'Clarifier up', clarifierClear: 'Clear the clarifier',
   display: 'Display', both: 'Panadapter and waterfall', panOnly: 'Panadapter only', waterfallOnly: 'Waterfall only', off: 'Off',
-  traceColors: 'Spectrum colors', primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary', colors: 'Waterfall colors', theme: 'Theme', classic: 'Classic', gray: 'Gray', heat: 'Heat', tune: 'Tune frequency', panadapter: 'Panadapter', tuner: 'Antenna tuner', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'TUNING', tuneFailed: 'ATU FAIL', tuneFailedShort: 'FAIL', startTune: 'Start a tune', tuneButton: 'TUNE', tuneShort: 'T',
+  background: 'Background', normal: 'Normal', muted: 'Muted', traceColors: 'Spectrum colors', primary: 'Primary', secondary: 'Secondary', tertiary: 'Tertiary', colors: 'Waterfall colors', theme: 'Theme', classic: 'Classic', gray: 'Gray', heat: 'Heat', tune: 'Tune frequency', panadapter: 'Panadapter', tuner: 'Antenna tuner', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'TUNING', tuneFailed: 'ATU FAIL', tuneFailedShort: 'FAIL', startTune: 'Start a tune', tuneButton: 'TUNE', tuneShort: 'T',
   title: 'KI2D’s Radio Panel', description: 'Live CAT readout, meters and panadapter',
   none: 'Select a local radio in Station Configuration', disconnected: 'Disconnected', connecting: 'Connecting',
   connected: 'Connected', stale: 'No current radio data', error: 'Radio error', disconnecting: 'Disconnecting',
@@ -21,9 +28,10 @@ const en = {
   rejected: 'Radio is not connected or its readings are stale.', awaiting: 'Awaiting radio confirmation', unconfirmed: 'Radio has not confirmed the requested tune',
 }
 const es: typeof en = {
-  connect: 'Conectar', disconnect: 'Desconectar', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro', filterPreset: 'Ancho del filtro de recepción', compression: 'COMP', alc: 'ALC',
+  connect: 'Conectar', disconnect: 'Desconectar', radioSettings: 'Ajustes de', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro', filterPreset: 'Ancho del filtro de recepción', compression: 'COMP', alc: 'ALC',
+  rit: 'RIT', xit: 'XIT', ritToggle: 'Activar o desactivar RIT', xitToggle: 'Activar o desactivar XIT', clarifierOffset: 'Desplazamiento del clarificador', clarifierDown: 'Bajar el clarificador', clarifierUp: 'Subir el clarificador', clarifierClear: 'Poner el clarificador a cero',
   display: 'Pantalla', both: 'Panorámico y cascada', panOnly: 'Solo panorámico', waterfallOnly: 'Solo cascada', off: 'Apagada',
-  traceColors: 'Colores del espectro', primary: 'Primario', secondary: 'Secundario', tertiary: 'Terciario', colors: 'Colores de la cascada', theme: 'Tema', classic: 'Clásicos', gray: 'Grises', heat: 'Calor', tune: 'Sintonizar frecuencia', panadapter: 'Panorámico', tuner: 'Acoplador de antena', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'AFINANDO', tuneFailed: 'ATU FALLO', tuneFailedShort: 'FALLO', startTune: 'Iniciar el afinado', tuneButton: 'AFINAR', tuneShort: 'T',
+  background: 'Fondo', normal: 'Normal', muted: 'Atenuado', traceColors: 'Colores del espectro', primary: 'Primario', secondary: 'Secundario', tertiary: 'Terciario', colors: 'Colores de la cascada', theme: 'Tema', classic: 'Clásicos', gray: 'Grises', heat: 'Calor', tune: 'Sintonizar frecuencia', panadapter: 'Panorámico', tuner: 'Acoplador de antena', atu: 'ATU', bypass: 'BYPASS', bypassShort: 'BYP', tuning: 'AFINANDO', tuneFailed: 'ATU FALLO', tuneFailedShort: 'FALLO', startTune: 'Iniciar el afinado', tuneButton: 'AFINAR', tuneShort: 'T',
   title: 'Panel de radio de KI2D', description: 'Lecturas CAT, medidores y panorámico',
   none: 'Selecciona una radio local en Configuración de estación', disconnected: 'Desconectada', connecting: 'Conectando',
   connected: 'Conectada', stale: 'Sin datos actuales de la radio', error: 'Error de radio', disconnecting: 'Desconectando',
@@ -54,7 +62,9 @@ const defaultPanWidths: Record<PanCategory, number> = { cw: 50000, phone: 75000,
 /** What the operator dragged on the panafall: the split between panadapter and waterfall, and the level strip's floor, range and rows a second. */
 type ScopeView = { split?: number; floor?: number; range?: number; rows?: number }
 /** How the operator has the face arranged, as opposed to what the radio reports. */
-type View = ScopeView & { longSwrHold?: boolean; radio?: string; spectrum?: Spectrum; panWidthHz?: number; meterScale?: MeterScale; where?: Where }
+type View = ScopeView & { longSwrHold?: boolean; radio?: string; spectrum?: Spectrum; panWidthHz?: number; meterScale?: MeterScale; where?: Where; muted?: boolean
+  /** The host opens the logging radio's settings dialog. */
+  settings?: boolean }
 /** Above this an SWR reads as a warning. */
 const swrWarning = 1.8
 const swrHoldMillis = 3000
@@ -95,6 +105,17 @@ function widened([low, high]: [number, number], width: number): [number, number]
   if (high <= 0) return [high - width, high]
   const centre = Math.round((low + high) / 2)
   return [centre - Math.round(width / 2), centre + Math.round(width / 2)]
+}
+
+/** One step of the clarifier's buttons and knob: CW and data by the ten, phone by the fifty, as the app's own Radio panel steps. */
+const clarifierStep = (mode?: string | null) => ['CW', 'CW-R', 'RTTY', 'DATA-USB', 'DATA-LSB'].includes(mode ?? '') ? 10 : 50
+/** The offset the knob and the buttons move, and the one shown: XIT's while it alone is on, else RIT's, as in the app's own Radio panel. */
+const movedOffset = (x: RitXit) => x.xit && !x.rit ? x.xitHz : x.ritHz
+/** [x] moved by [delta] Hz: with both on and an offset each, both move together. */
+function nudged(x: RitXit, delta: number): RitXitSet {
+  const to = (hz: number) => Math.max(-9999, Math.min(9999, Math.round(hz + delta)))
+  if (x.xit && !x.rit) return { xitHz: to(x.xitHz) }
+  return x.rit && x.xit && !x.shared ? { ritHz: to(x.ritHz), xitHz: to(x.xitHz) } : { ritHz: to(x.ritHz) }
 }
 
 /** `2700` as `2.7K`, `250` as is — the preset menu's labels. */
@@ -160,6 +181,11 @@ export function createRadioPanel(host: RadioHost): PanelHook {
     /** The filter the box's knobs move from: as last rendered, then as last asked for while scrolling. */
     passband?: [number, number]
     passbandSent?: number
+    /** The clarifiers the knob moves from, as with the passband: as last rendered, then as last asked for while turning. */
+    ritXit?: RitXit
+    ritXitSent?: number
+    /** The clarifier's step in the radio's mode as last rendered. */
+    ritXitStep?: number
   }>()
   // Outside `placements`, which is reset whenever the radio changes: these are the operator's choices, not the radio's.
   const views = new Map<string, ScopeView & { meterScale?: MeterScale; panWidths?: Partial<Record<PanCategory, number>> }>()
@@ -193,6 +219,9 @@ export function createRadioPanel(host: RadioHost): PanelHook {
         { type: 'field', fieldType: 'select', key: 'radio', label: t.radio, value: 'auto', options: [
           { value: 'auto', label: t.automatic }, ...radios.filter(r => r.id).map(r => ({ value: r.id!, label: r.name ?? r.id! })),
         ] },
+        { type: 'field', fieldType: 'select', key: 'background', label: t.background, value: 'normal', options: [
+          { value: 'normal', label: t.normal }, { value: 'muted', label: t.muted },
+        ] },
         { type: 'field', fieldType: 'select', key: 'display', label: t.display, value: 'both', options: [
           { value: 'both', label: t.both }, { value: 'pan', label: t.panOnly }, { value: 'waterfall', label: t.waterfallOnly }, { value: 'off', label: t.off },
         ] },
@@ -223,6 +252,9 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       if (p.mode !== undefined && r?.mode === p.mode) delete p.mode
       // Mid-scroll the radio's report lags what was asked: the knobs keep moving from the request.
       if (args.clock.realNowMillis - (p.passbandSent ?? 0) > 1500) p.passband = r?.passband ? [r.passband.lowHz, r.passband.highHz] : undefined
+      const reportedRitXit = (r as RadioState | null)?.ritXit ?? undefined
+      if (args.clock.realNowMillis - (p.ritXitSent ?? 0) > 1500 || !reportedRitXit) p.ritXit = reportedRitXit
+      p.ritXitStep = clarifierStep(r?.mode)
       // The panadapter's width: the scope set to the narrowest span covering it, the display cropped to it.
       // Where the app sizes the scope itself to every display's width (`autoSpan`, extension API 12),
       // the crop alone says it: asking too would fight the other displays.
@@ -246,8 +278,9 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       const station = typeof args.operation?.stationCall === 'string' ? args.operation.stationCall.trim().toUpperCase() : ''
       const found = station ? regionAndCountryForDxccCode(entityForCall(station).dxccCode) : {}
       const where = found.ituRegion != null || found.countryCode ? found : undefined
-      return { kind: 'svgScene', title: r?.name?.trim() || t.title, scene: radioDocument(args.environment, r, p.requested, pending, {
-        ...view(key), radio: selection, spectrum: spectrumConfig(args.config), panWidthHz, longSwrHold, where,
+      const shown: RadioState | null = r && p.ritXit ? { ...r, ritXit: p.ritXit } : r
+      return { kind: 'svgScene', title: r?.name?.trim() || t.title, scene: radioDocument(args.environment, shown, p.requested, pending, {
+        ...view(key), radio: selection, spectrum: spectrumConfig(args.config), panWidthHz, longSwrHold, where, muted: args.config.background === 'muted', settings: host.showRadioSettings !== undefined,
       }) }
     },
     async onEvent(args, ctx) {
@@ -280,6 +313,12 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       if (!p?.id) throw new Error(t.rejected)
       const selection = typeof args.config.radio === 'string' && args.config.radio !== 'auto' ? args.config.radio : undefined
       if (selection !== p.selection) throw new Error(t.changed)
+      if (event.controlId === 'radio-name' && event.phase === 'activate' && event.action === 'settings') {
+        if (!host.showRadioSettings) throw new Error(t.unavailable)
+        const result = await host.showRadioSettings({ id: p.id, ...(selection ? { selection } : {}) })
+        if (!result.accepted) throw new Error(result.reason === 'changed' ? t.changed : t.rejected)
+        return { values: {} as Record<string, number> }
+      }
       if (event.controlId === 'connection' && event.phase === 'activate' && ['connect', 'disconnect'].includes(event.action)) {
         if (!host.setRadioConnection) throw new Error(t.unavailable)
         const result = await host.setRadioConnection({ id: p.id, ...(selection ? { selection } : {}), connected: event.action === 'connect' })
@@ -287,8 +326,24 @@ export function createRadioPanel(host: RadioHost): PanelHook {
         delete p.requested; delete p.mode
         return { values: {} as Record<string, number> }
       }
-      let command: PanelRadioSet
-      if (event.controlId.startsWith('passband-') && event.phase === 'activate' && event.action.startsWith('width-') && p.passband) {
+      let command: PanelRadioSet & { ritXit?: RitXitSet }
+      const x = p.ritXit
+      if (x && event.controlId.startsWith('rit-xit') && (event.phase === 'activate' || (['change', 'commit'].includes(event.phase) && Number.isFinite(event.value)))) {
+        const step = p.ritXitStep ?? 50
+        const change: RitXitSet | null = event.action === 'rit-toggle' ? { rit: !x.rit }
+          : event.action === 'xit-toggle' ? { xit: !x.xit }
+          : event.action === 'down' ? nudged(x, -step)
+          : event.action === 'up' ? nudged(x, step)
+          : event.action === 'clear' ? (x.shared ? { ritHz: 0 } : { ritHz: 0, xitHz: 0 })
+          : event.action === 'offset' && event.phase !== 'activate' ? nudged(x, Math.round(event.value!) - movedOffset(x))
+          : null
+        if (!change) throw new Error(t.invalid)
+        // The radio's one offset, wherever the change names it.
+        const offset = x.shared ? change.ritHz ?? change.xitHz : undefined
+        p.ritXit = { ...x, ...change, ...(offset !== undefined ? { ritHz: offset, xitHz: offset } : {}) }
+        p.ritXitSent = args.clock?.realNowMillis ?? 0
+        command = { id: p.id, ritXit: change }
+      } else if (event.controlId.startsWith('passband-') && event.phase === 'activate' && event.action.startsWith('width-') && p.passband) {
         const next = widened(p.passband, Number(event.action.slice(6)))
         p.passband = next
         p.passbandSent = args.clock?.realNowMillis ?? 0
@@ -328,6 +383,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       // The pill follows the radio's report, not the request; the box shows what was asked until the radio answers.
       if (command.tunerInline !== undefined || command.startTune || command.antenna || command.powerWatts !== undefined) return { values: {} as Record<string, number> }
       if (command.passband) return { values: passbandValues([command.passband.lowHz, command.passband.highHz]) }
+      if (command.ritXit) return { values: { clarifierHz: movedOffset(p.ritXit!) } }
       p.requested = command.frequencyHz ?? p.requested
       p.mode = command.mode ?? p.mode
       p.sent = args.clock?.realNowMillis ?? 0
@@ -337,13 +393,20 @@ export function createRadioPanel(host: RadioHost): PanelHook {
   }
 }
 
-export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, requestedHz?: number, pending = '', view: View = {}): SvgScene {
-  const t = words(e.locale), c = e.colors
+export function radioDocument(e: PanelEnvironment, r: RadioState | null, requestedHz?: number, pending = '', view: View = {}): SvgScene {
+  // Muted: the theme's dialog header as the ground, its gray a step toward the primary hue, and the
+  // boxes on it the same tint a step darker, in either mode, so they stand apart from it.
+  const muted = e.colors['dialog.header'] ?? e.colors.surfaceContainer
+  const t = words(e.locale), c = view.muted
+    ? { ...e.colors, surface: muted, surfaceContainer: mix(muted, '#000000', e.brightness === 'dark' ? .45 : .12) }
+    : e.colors
   const width = Math.max(1, Math.min(8192, e.width)), height = Math.max(1, Math.min(8192, e.height))
   const left = e.safeInsets.left, top = e.safeInsets.top, w = width - left - e.safeInsets.right, h = height - top - e.safeInsets.bottom
   const requested = (requestedHz ?? r?.frequencyHz ?? 0) / 1000
   const live = r?.status === 'connected' && !r.stale && !r.problem, canTune = live && r.canTune && r.transmitting !== true
   const maxWatts = r?.maxWatts ?? 100
+  // Every lit button: a step lighter than the hue, its text two steps darker.
+  const litFill = c.primaryLight ?? c.primary, litInk = c.primaryDarker ?? c.onPrimary
   const layers: SvgSceneLayer[] = [], scene: SvgScene = { version: 1, width, height, values: { reported: (r?.frequencyHz ?? 0) / 1000, requested, pending: requestedHz !== undefined ? 1 : 0, rf: r?.meters.powerOut ?? 0 }, layers, controls: [] }
   if (w < 70 || h < 50) return scene
   // The radio's live values (`scene.radio`), which the host updates as the radio reports them, with
@@ -412,6 +475,12 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     const on = r?.status === 'connected' || r?.status === 'connecting'
     const iconY = y + (line - iconSize) / 2
     text('radio-name', r?.name ?? '', nameFromX, y, Math.max(1, iconX - 8 - nameFromX), 'label', c.onSurfaceVariant, 'end')
+    // The logging radio's settings, from a click on its name: over the name alone, not the room it
+    // may run into, which holds the frequency's dial.
+    if (r?.name && r.set === 'A' && view.settings) {
+      const nameWidth = Math.min(iconX - 8 - nameFromX, r.name.length * label.scaledFontSize * .6 + 8)
+      scene.controls!.push({ id: 'radio-name', label: `${t.radioSettings} ${r.name}`, kind: 'button', x: iconX - 8 - nameWidth, y, width: nameWidth, height: line, event: 'settings' })
+    }
     layers.push(svg('connection-icon', iconX, iconY, iconSize, iconSize,
       `<g transform="scale(${iconSize / 20})"><path d="M10 2v8M5 5a7 7 0 1 0 10 0" fill="none" stroke="${on ? c.onSurface : c.outline}" stroke-width="2" stroke-linecap="round"/></g>`))
     if (r?.id && r.status !== 'disconnecting') scene.controls!.push({ id: 'connection', label: `${on ? t.disconnect : t.connect} ${r.name ?? t.radio}`, kind: 'button',
@@ -435,11 +504,12 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
         // Not again while one runs: the radio is already on the air with it.
         if (canTune && !tuning) scene.controls!.push({ id: 'tune-pill', label: t.startTune, kind: 'button', x: tuneX, y: atuY, width: tuneWidth, height: line, event: 'start-tune' })
       }
-      pill('atu-pill', atuLeft, atuY, tuning ? c.danger : c.surfaceContainer, atuWidth)
+      // In line is the tuner's active state, lit like every button here.
+      pill('atu-pill', atuLeft, atuY, tuning ? c.danger : tuner === 'inline' ? litFill : c.surfaceContainer, atuWidth)
       const atuLabel = roomy || !startable
         ? { inline: t.atu, bypassed: t.bypass, tuning: t.tuning, failed: t.tuneFailed }[tuner]
         : { inline: t.atu, bypassed: t.bypassShort, tuning: t.atu, failed: t.tuneFailedShort }[tuner]
-      text('atu', atuLabel, atuLeft, atuY, atuWidth, 'label', tuning ? c.onDanger : tuner === 'bypassed' ? c.outline : c.onSurface, 'center')
+      text('atu', atuLabel, atuLeft, atuY, atuWidth, 'label', tuning ? c.onDanger : tuner === 'inline' ? litInk : tuner === 'bypassed' ? c.outline : c.onSurface, 'center')
       // In line takes the tuner out; anything else puts it back — on a Flex, by tuning.
       if (canTune) scene.controls!.push({ id: 'atu-pill', label: t.tuner, kind: 'button', x: atuLeft, y: atuY, width: atuWidth, height: line,
         event: tuner === 'inline' ? 'tuner-bypass' : 'tuner-inline' })
@@ -512,10 +582,45 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
     const cw = (presetsWidth - pillGap) / 2, ch = (passbandHeight - pillGap) / 2
     widths.slice(0, 4).forEach((width, i) => {
       const cx = gx + (i % 2) * (cw + pillGap), cy = y + Math.floor(i / 2) * (ch + pillGap), lit = real && Math.abs(current - width) < 1
-      layers.push(svg(`passband-preset-${i}-box`, cx, cy, cw, ch, `<rect width="${cw}" height="${ch}" rx="4" fill="${lit ? alpha(c.primary, .35) : c.surfaceContainer}"/>`))
+      layers.push(svg(`passband-preset-${i}-box`, cx, cy, cw, ch, `<rect width="${cw}" height="${ch}" rx="4" fill="${lit ? litFill : c.surfaceContainer}"/>`))
       layers.push({ id: `passband-preset-${i}`, x: cx, y: cy + (ch - 12) / 2, width: cw, height: 12,
-        text: { literal: hz(width), size: 10, lineHeight: 1, fontWeight: lit ? 700 : 400, color: active ? c.onSurface : c.outline, align: 'center' } })
+        text: { literal: hz(width), size: 10, lineHeight: 1, fontWeight: lit ? 700 : 400, color: lit ? litInk : active ? c.onSurface : c.outline, align: 'center' } })
       if (active) scene.controls!.push({ id: `passband-preset-${i}`, label: `${t.filterPreset} ${hz(width)}`, kind: 'button', x: cx, y: cy, width: cw, height: ch, event: `width-${width}` })
+    })
+  }
+
+  // The clarifiers, under the passband box: RIT and XIT, each switched by a tap, over the offset —
+  // dragged or scrolled, or stepped by the buttons beside it — and a clear.
+  const ritXit = r?.ritXit ?? null, ritXitHeight = 2 * line + pillGap
+  function ritXitRows(x0: number, y: number) {
+    if (!ritXit) return
+    const step = clarifierStep(r?.mode)
+    const toggle = (id: string, x: number, name: string, on: boolean, switches: boolean, said: string, event: string) => {
+      layers.push(svg(`${id}-box`, x, y, pillWidth, line, `<rect width="${pillWidth}" height="${line}" rx="${line / 2}" fill="${on ? litFill : c.surfaceContainer}"/>`))
+      layers.push({ id, x, y, width: pillWidth, height: line, text: { literal: name, size: label.fontSize, fontFamily: label.fontFamily ?? undefined,
+        fontWeight: on ? 700 : label.fontWeight, lineHeight: label.lineHeight, color: on ? litInk : c.onSurfaceVariant, align: 'center' } })
+      // A switch the radio's CAT cannot throw shows as the radio reports it.
+      if (canTune && switches) scene.controls!.push({ id, label: said, kind: 'button', x, y, width: pillWidth, height: line, event })
+    }
+    toggle('rit-xit-rit', x0, t.rit, ritXit.rit, ritXit.canSwitchRit !== false, t.ritToggle, 'rit-toggle')
+    toggle('rit-xit-xit', x0 + pillWidth + pillGap, t.xit, ritXit.xit, ritXit.canSwitchXit !== false, t.xitToggle, 'xit-toggle')
+    // The offset in kHz to the hertz, signed, as a rig's own clarifier reads; bound to a value, so a
+    // turn redraws it at once.
+    const oy = y + line + pillGap, button = 20, offsetWidth = leftWidth - 3 * (button + pillGap)
+    const hzNow = movedOffset(ritXit), lit = ritXit.rit || ritXit.xit
+    scene.values.clarifierHz = hzNow
+    layers.push(svg('rit-xit-offset-box', x0, oy, offsetWidth, line, `<rect width="${offsetWidth}" height="${line}" rx="4" fill="${c.surfaceContainer}"/>`))
+    const reading = { value: 'clarifierHz', scale: .001, decimals: 3, size: 12, lineHeight: 1, align: 'center' as const, color: lit ? c.onSurface : c.onSurfaceVariant }
+    layers.push({ id: 'rit-xit-offset-plus', x: x0, y: oy + (line - 12) / 2, width: offsetWidth, height: 12, when: { value: 'clarifierHz', min: 0 }, text: { ...reading, prefix: '+' } })
+    layers.push({ id: 'rit-xit-offset-minus', x: x0, y: oy + (line - 12) / 2, width: offsetWidth, height: 12, when: { value: 'clarifierHz', max: -1 }, text: reading })
+    if (canTune) scene.controls!.push({ id: 'rit-xit-offset', label: t.clarifierOffset, kind: 'knob', x: x0, y: oy, width: offsetWidth, height: line,
+      value: 'clarifierHz', min: -9999, max: 9999, step, sensitivity: step / 10, continuous: true, event: 'offset' })
+    const glyphs: Record<string, string> = { down: 'M6 10H14', up: 'M6 10H14M10 6V14', clear: 'M6.5 6.5L13.5 13.5M13.5 6.5L6.5 13.5' }
+    ;([['down', t.clarifierDown], ['up', t.clarifierUp], ['clear', t.clarifierClear]] as const).forEach(([action, label], i) => {
+      const bx = x0 + offsetWidth + pillGap + i * (button + pillGap), id = `rit-xit-${action}`
+      layers.push(svg(`${id}-box`, bx, oy, button, line, `<rect width="${button}" height="${line}" rx="4" fill="${c.surfaceContainer}"/>` +
+        `<g transform="translate(0 ${(line - 20) / 2})"><path d="${glyphs[action]}" stroke="${canTune ? c.onSurface : c.outline}" stroke-width="1.6" stroke-linecap="round" fill="none"/></g>`))
+      if (canTune) scene.controls!.push({ id, label: action === 'clear' ? label : `${label} ${step} Hz`, kind: 'button', x: bx, y: oy, width: button, height: line, event: action })
     })
   }
 
@@ -594,8 +699,11 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   const meterEnd = compact ? Math.max(y + meterHeight + 6, rightBottom + 10) + Math.max(pillsHeight, passbandHeight) : y + meterHeight
   const meterFits = w >= 220 && meterEnd <= floor
   const passbandFits = !compact && w >= 220 && leftBottom <= floor
+  const ritXitBottom = leftBottom + pillGap * 2 + ritXitHeight
+  const ritXitFits = passbandFits && ritXit != null && ritXitBottom <= floor
   // Under the pills, beside the meter.
   if (passbandFits) passbandBox(left + 12, rowY + pillsHeight + pillGap * 2)
+  if (ritXitFits) ritXitRows(left + 12, leftBottom + pillGap * 2)
   if (meterFits) {
     // Drawn from the radio's live values: no render is needed for the bars, the numbers, or the
     // switch between receive and transmit. Only the dBm/S-unit labels, the power ceiling and the SWR
@@ -705,11 +813,15 @@ export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, re
   }
   // Narrow: the pills and the passband box, in a row of their own above the panafall.
   // The panafall below the longest column.
-  y = Math.max(y, rightBottom + 10, passbandFits ? leftBottom + 10 : 0)
+  y = Math.max(y, rightBottom + 10, passbandFits ? leftBottom + 10 : 0, ritXitFits ? ritXitBottom + 10 : 0)
   if (compact) {
     pills(y)
     passbandBox(left + 12 + pillWidth + 8, y)
     y += Math.max(pillsHeight, passbandHeight) + 10
+    if (ritXit) {
+      ritXitRows(left + 12, y)
+      y += ritXitHeight + 10
+    }
   }
   const panBottom = lasting ? bottom - 6 : top + h - 8
   const sp = view.spectrum ?? spectrumConfig({})

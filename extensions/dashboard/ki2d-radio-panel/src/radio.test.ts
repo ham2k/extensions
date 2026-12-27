@@ -11,7 +11,7 @@ const environment: PanelEnvironment = {
   version: 1, width: 640, height: 600, safeInsets: { left: 0, top: 0, right: 0, bottom: 0 },
   brightness: 'dark', colors: {
     surface: '#101010', surfaceContainer: '#202020', onSurface: '#eeeeee', onSurfaceVariant: '#bbbbbb',
-    accent: '#00ffff', primary: '#00cccc', onPrimary: '#000000', secondary: '#ff00ff',
+    accent: '#00ffff', primary: '#00cccc', onPrimary: '#000000', primaryLight: '#66e0e0', primaryDarker: '#004444', 'dialog.header': '#c4d6dd', secondary: '#ff00ff',
     outline: '#aaaaaa', outlineVariant: '#555555', error: '#ff0000', onError: '#ffffff',
     positive: '#2e9e4f', warning: '#c98a16', danger: '#d04a34', onDanger: '#fff8f0', warningBright: '#ffd400', warningLight: '#f2dc8c', warningDarker: '#2b2410',
   },
@@ -449,6 +449,9 @@ test('beside the passband box, four widths for the mode: the filter\'s own lit, 
   // The lit one is the filter's width, so a glance says which preset the radio is on.
   assert.equal(scene.layers.find(l => l.id === 'passband-preset-2')?.text?.fontWeight, 700)
   assert.equal(scene.layers.find(l => l.id === 'passband-preset-1')?.text?.fontWeight, 400)
+  // Lit as every active button in the panel is: a step lighter than primary, its text two darker.
+  assert.ok(scene.layers.find(l => l.id === 'passband-preset-2-box')?.svg?.includes(`fill="${environment.colors.primaryLight}"`))
+  assert.equal(scene.layers.find(l => l.id === 'passband-preset-2')?.text?.color, environment.colors.primaryDarker)
   assert.deepEqual(presets(radioDocument(environment, { ...state, mode: 'CW', passband: { lowHz: -250, highHz: 250 } })), ['width-250', 'width-400', 'width-500', 'width-600'])
   // Without the radio's own filter there is nothing to set a width from: shown, but no buttons.
   const unknown = radioDocument(environment, live)
@@ -492,4 +495,101 @@ test('the transmit meters stay up a second after the radio unkeys, receive waits
     assert.equal(opacity('tx-alc-fill'), transmitting, `${since} seconds since`)
     assert.equal(opacity('rx-ramp'), 1 - transmitting, `${since} seconds since`)
   }
+})
+
+const clarifiers = { rit: false, xit: false, ritHz: 0, xitHz: 0, shared: true, canSwitchRit: true, canSwitchXit: true }
+const ritXitControls = (scene: SvgScene) => scene.controls!.filter(c => c.id.startsWith('rit-xit')).map(c => c.event)
+
+// A radio whose driver reads no clarifiers has none to show, not clarifiers at zero; one whose CAT
+// cannot throw a switch must not offer a tap the app refuses.
+test('the clarifiers show under the passband box only for a radio that reads them, each switch a button only where the app can throw it', () => {
+  const state = { ...live, passband: { lowHz: 100, highHz: 2800 } }
+  assert.deepEqual(ritXitControls(radioDocument(environment, state)), [])
+  const scene = radioDocument(environment, { ...state, ritXit: { ...clarifiers, rit: true, ritHz: -120, xitHz: -120 } } as PanelRadioState)
+  assert.deepEqual(ritXitControls(scene), ['rit-toggle', 'xit-toggle', 'offset', 'down', 'up', 'clear'])
+  const box = scene.layers.find(l => l.id === 'passband-box')!, rit = scene.layers.find(l => l.id === 'rit-xit-rit')!
+  assert.equal(rit.x, box.x)
+  assert.ok(rit.y >= box.y + box.height, 'under the passband box')
+  assert.equal(rit.text?.fontWeight, 700, 'lit while on')
+  assert.equal(rit.text?.color, environment.colors.primaryDarker)
+  assert.ok(scene.layers.find(l => l.id === 'rit-xit-rit-box')?.svg?.includes(`fill="${environment.colors.primaryLight}"`))
+  assert.equal(scene.values.clarifierHz, -120)
+  // Signed as a rig's clarifier reads: a plus sign only on the layer drawn for zero and up.
+  assert.equal(scene.layers.find(l => l.id === 'rit-xit-offset-plus')?.text?.prefix, '+')
+  assert.deepEqual(scene.layers.find(l => l.id === 'rit-xit-offset-minus')?.when, { value: 'clarifierHz', max: -1 })
+  const fixed = radioDocument(environment, { ...state, ritXit: { ...clarifiers, canSwitchXit: false } } as PanelRadioState)
+  assert.deepEqual(ritXitControls(fixed), ['rit-toggle', 'offset', 'down', 'up', 'clear'])
+  assert.ok(fixed.layers.some(l => l.id === 'rit-xit-xit'), 'a fixed switch still shows as the radio reports it')
+  assert.deepEqual(ritXitControls(radioDocument(environment, { ...state, transmitting: true, ritXit: clarifiers } as PanelRadioState)), [])
+})
+
+test('the clarifier steps by the mode, moves what is on, and the knob sets the offset it shows', async () => {
+  let state = { ...live, mode: 'CW', passband: { lowHz: -250, highHz: 250 }, ritXit: { ...clarifiers } } as PanelRadioState
+  const { host, commands } = radioHost(() => state)
+  // `ritXit` is extension API 36's, ahead of an SDK release naming it.
+  const sentRitXit = () => (commands.at(-1) as { ritXit?: unknown } | undefined)?.ritXit
+  const panel = createRadioPanel(host)
+  await panel.render(args, ctx)
+  await panel.onEvent!(event('rit-xit-rit', 'rit-toggle', 'activate'), ctx)
+  assert.deepEqual(commands.at(-1), { id: 'rig-a', ritXit: { rit: true } })
+  // CW by the ten.
+  const up = await panel.onEvent!(event('rit-xit-up', 'up', 'activate'), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 10 })
+  assert.equal(up.values?.clarifierHz, 10)
+  // The knob sets the offset shown, and a second turn before the radio reports moves from the first.
+  await panel.onEvent!(event('rit-xit-offset', 'offset', 'change', 300), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 300 })
+  await panel.onEvent!(event('rit-xit-down', 'down', 'activate'), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 290 })
+  // Past what the radios that keep one offset take, it stops there.
+  await panel.onEvent!(event('rit-xit-offset', 'offset', 'change', 20000), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 9999 })
+  // Two offsets, XIT alone on: the buttons move XIT's, and clear puts both back.
+  state = { ...live, mode: 'USB', ritXit: { ...clarifiers, shared: false, xit: true, ritHz: -40, xitHz: 500 } } as PanelRadioState
+  await panel.render(at(now + 5000), ctx)
+  await panel.onEvent!(event('rit-xit-up', 'up', 'activate'), ctx)
+  assert.deepEqual(sentRitXit(), { xitHz: 550 })
+  await panel.onEvent!(event('rit-xit-clear', 'clear', 'activate'), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 0, xitHz: 0 })
+})
+
+// Muted only moves the ground: a box drawn in the ground's own colour would vanish into it.
+test('a muted background is the theme\'s dialog header, and the boxes on it a darker step of it', async () => {
+  const state = { ...live, passband: { lowHz: 100, highHz: 2800 } }
+  const fill = (scene: SvgScene, id: string) => scene.layers.find(l => l.id === id)?.svg?.match(/fill="([^"]+)"/)?.[1]
+  const normal = radioDocument(environment, state), muted = radioDocument(environment, state, undefined, '', { muted: true })
+  assert.equal(fill(normal, 'face'), environment.colors.surface)
+  assert.equal(fill(muted, 'face'), environment.colors['dialog.header'])
+  // Darker than the ground in light mode too, where white boxes glare.
+  const box = fill(radioDocument({ ...environment, brightness: 'light' }, state, undefined, '', { muted: true }), 'passband-box')!
+  const level = (hex: string) => [1, 3, 5].reduce((sum, i) => sum + parseInt(hex.slice(i, i + 2), 16), 0)
+  assert.ok(level(box) < level(environment.colors['dialog.header']))
+  // An app whose theme names no dialog header: its gray.
+  const { 'dialog.header': _, ...plain } = environment.colors
+  assert.equal(fill(radioDocument({ ...environment, colors: plain }, state, undefined, '', { muted: true }), 'face'), environment.colors.surfaceContainer)
+  // The setting reaches the drawing.
+  const panel = createRadioPanel(radioHost(() => state).host)
+  assert.equal(fill(sceneOf(await panel.render({ ...args, config: { background: 'muted' } }, ctx)), 'face'), environment.colors['dialog.header'])
+})
+
+// The dialog sets what the app does with the radio it follows, so only that radio's name opens it;
+// and the name's button covers the name alone, never the frequency dial it can run over.
+test('the logging radio\'s name opens its settings, where the app offers them', async () => {
+  const logging = { ...live, set: 'A' as const }
+  const opened: unknown[] = []
+  const showRadioSettings = async (args: { id: string; selection?: string }) => { opened.push(args); return { accepted: true, state: logging } }
+  const { host } = radioHost(() => logging, { showRadioSettings })
+  const panel = createRadioPanel(host)
+  const scene = sceneOf(await panel.render(args, ctx))
+  const name = scene.controls!.find(c => c.id === 'radio-name')!
+  assert.equal(name.event, 'settings')
+  const dial = scene.controls!.find(c => c.id === 'frequency-knob')!
+  assert.ok(name.x! >= dial.x! + dial.width!, 'clear of the frequency dial')
+  await panel.onEvent!(event('radio-name', 'settings', 'activate'), ctx)
+  assert.deepEqual(opened, [{ id: 'rig-a' }])
+  // Another radio's, or an app that cannot open it: plain text.
+  const other = createRadioPanel(radioHost(() => ({ ...live, set: null }), { showRadioSettings }).host)
+  assert.ok(!sceneOf(await other.render(args, ctx)).controls!.some(c => c.id === 'radio-name'))
+  const older = createRadioPanel(radioHost(() => logging).host)
+  assert.ok(!sceneOf(await older.render(args, ctx)).controls!.some(c => c.id === 'radio-name'))
 })
