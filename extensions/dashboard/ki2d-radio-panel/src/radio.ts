@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { JSONValue, PanelHook, PanelRadioState, PanelRadioSet, PanelRadioResult, PanelRadioSpectrumSet, PanelEnvironment, PanelSceneSpectrumLayer, SvgScene, SvgSceneLayer } from '@ham2k/extension-sdk'
 import { entityForCall, regionAndCountryForDxccCode } from '@ham2k/extension-sdk'
-import { bandForFrequency } from '@ham2k/lib-operation-data'
+import { bandForFrequency, superModeForMode } from '@ham2k/lib-operation-data'
 import { bandEdges, bandPlan, planLayers, type PlanInk, type Where } from './band-plan.ts'
 type RadioHost = {
   setRadioConnection?(args: { id: string; selection?: string; connected: boolean }): Promise<PanelRadioResult>; listRadios?(): Promise<PanelRadioState[]>
   readRadio(id?: string): Promise<PanelRadioState | null>; setRadio(args: PanelRadioSet): Promise<PanelRadioResult>; setRadioSpectrum?(args: PanelRadioSpectrumSet): Promise<PanelRadioResult>
   kvGet?(key: string): Promise<JSONValue | null>; kvSet?(key: string, value: JSONValue): Promise<void>
-  /** The logging radio's settings dialog (extension API 36), ahead of an SDK release naming it. */
+  /** The logging radio's settings dialog (extension API 36). */
   showRadioSettings?(args: { id: string; selection?: string }): Promise<PanelRadioResult>
 }
-/** A radio's clarifiers as an app at extension API 36 reads and sets them, ahead of an SDK release naming them. */
-type RitXit = { rit: boolean; xit: boolean; ritHz: number; xitHz: number; shared: boolean; canSwitchRit?: boolean; canSwitchXit?: boolean }
-type RitXitSet = { rit?: boolean; xit?: boolean; ritHz?: number; xitHz?: number }
-type RadioState = PanelRadioState & { ritXit?: RitXit | null }
+type RitXit = NonNullable<PanelRadioState['ritXit']>
+type RitXitSet = NonNullable<PanelRadioSet['ritXit']>
 const en = {
   connect: 'Connect', disconnect: 'Disconnect', radioSettings: 'Settings for', mode: 'Mode', radio: 'Radio', automatic: 'Automatic (logging radio)', meterScale: 'Switch signal scale between dBm and S-units', powerAdjust: 'Adjust power', antenna: 'Antenna', rxAntenna: 'Receive antenna', txAntenna: 'Transmit antenna', filter: 'Receive filter: shift and width', filterLow: 'Receive filter low edge', filterHigh: 'Receive filter high edge', filterPreset: 'Receive filter width', compression: 'COMP', alc: 'ALC',
   rit: 'RIT', xit: 'XIT', ritToggle: 'RIT on or off', xitToggle: 'XIT on or off', clarifierOffset: 'Clarifier offset', clarifierDown: 'Clarifier down', clarifierUp: 'Clarifier up', clarifierClear: 'Clear the clarifier',
@@ -24,8 +22,8 @@ const en = {
   none: 'Select a local radio in Station Configuration', disconnected: 'Disconnected', connecting: 'Connecting',
   connected: 'Connected', stale: 'No current radio data', error: 'Radio error', disconnecting: 'Disconnecting',
   unavailable: 'Radio API unavailable', changed: 'The selected radio changed. Try again.',
-  transmitting: 'Tuning is unavailable while transmitting.', invalid: 'Unsupported radio command.',
-  rejected: 'Radio is not connected or its readings are stale.', awaiting: 'Awaiting radio confirmation', unconfirmed: 'Radio has not confirmed the requested tune',
+  transmitting: 'Tuning is unavailable while transmitting.', invalid: 'Unsupported radio command.', unsupported: 'This radio cannot do that.',
+  noSettings: 'This radio’s settings cannot open here.', rejected: 'Radio is not connected or its readings are stale.', awaiting: 'Awaiting radio confirmation', unconfirmed: 'Radio has not confirmed the requested tune',
 }
 const es: typeof en = {
   connect: 'Conectar', disconnect: 'Desconectar', radioSettings: 'Ajustes de', mode: 'Modo', radio: 'Radio', automatic: 'Automática (radio del registro)', meterScale: 'Cambiar la escala de señal entre dBm y unidades S', powerAdjust: 'Ajustar potencia', antenna: 'Antena', rxAntenna: 'Antena de recepción', txAntenna: 'Antena de transmisión', filter: 'Filtro de recepción: desplazamiento y ancho', filterLow: 'Borde inferior del filtro', filterHigh: 'Borde superior del filtro', filterPreset: 'Ancho del filtro de recepción', compression: 'COMP', alc: 'ALC',
@@ -36,8 +34,8 @@ const es: typeof en = {
   none: 'Selecciona una radio local en Configuración de estación', disconnected: 'Desconectada', connecting: 'Conectando',
   connected: 'Conectada', stale: 'Sin datos actuales de la radio', error: 'Error de radio', disconnecting: 'Desconectando',
   unavailable: 'API de radio no disponible', changed: 'Cambió la radio seleccionada. Inténtalo de nuevo.',
-  transmitting: 'No se puede sintonizar durante la transmisión.', invalid: 'Comando de radio no compatible.',
-  rejected: 'La radio está desconectada o sus datos no son actuales.', awaiting: 'Esperando confirmación de la radio', unconfirmed: 'La radio no confirmó la sintonía solicitada',
+  transmitting: 'No se puede sintonizar durante la transmisión.', invalid: 'Comando de radio no compatible.', unsupported: 'Esta radio no puede hacer eso.',
+  noSettings: 'Los ajustes de esta radio no se pueden abrir aquí.', rejected: 'La radio está desconectada o sus datos no son actuales.', awaiting: 'Esperando confirmación de la radio', unconfirmed: 'La radio no confirmó la sintonía solicitada',
 }
 const words = (locale?: string) => locale?.startsWith('es') ? es : en
 const modes = ['LSB', 'USB', 'CW', 'AM', 'FM'] as const
@@ -107,8 +105,8 @@ function widened([low, high]: [number, number], width: number): [number, number]
   return [centre - Math.round(width / 2), centre + Math.round(width / 2)]
 }
 
-/** One step of the clarifier's buttons and knob: CW and data by the ten, phone by the fifty, as the app's own Radio panel steps. */
-const clarifierStep = (mode?: string | null) => ['CW', 'CW-R', 'RTTY', 'DATA-USB', 'DATA-LSB'].includes(mode ?? '') ? 10 : 50
+/** One step of the clarifier's buttons and knob: CW and data by the ten, phone (or no mode) by the fifty, as the app's own Radio panel steps. */
+const clarifierStep = (mode?: string | null) => mode != null && superModeForMode(mode) !== 'PHONE' ? 10 : 50
 /** The offset the knob and the buttons move, and the one shown: XIT's while it alone is on, else RIT's, as in the app's own Radio panel. */
 const movedOffset = (x: RitXit) => x.xit && !x.rit ? x.xitHz : x.ritHz
 /** [x] moved by [delta] Hz: with both on and an offset each, both move together. */
@@ -252,7 +250,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       if (p.mode !== undefined && r?.mode === p.mode) delete p.mode
       // Mid-scroll the radio's report lags what was asked: the knobs keep moving from the request.
       if (args.clock.realNowMillis - (p.passbandSent ?? 0) > 1500) p.passband = r?.passband ? [r.passband.lowHz, r.passband.highHz] : undefined
-      const reportedRitXit = (r as RadioState | null)?.ritXit ?? undefined
+      const reportedRitXit = r?.ritXit ?? undefined
       if (args.clock.realNowMillis - (p.ritXitSent ?? 0) > 1500 || !reportedRitXit) p.ritXit = reportedRitXit
       p.ritXitStep = clarifierStep(r?.mode)
       // The panadapter's width: the scope set to the narrowest span covering it, the display cropped to it.
@@ -278,7 +276,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       const station = typeof args.operation?.stationCall === 'string' ? args.operation.stationCall.trim().toUpperCase() : ''
       const found = station ? regionAndCountryForDxccCode(entityForCall(station).dxccCode) : {}
       const where = found.ituRegion != null || found.countryCode ? found : undefined
-      const shown: RadioState | null = r && p.ritXit ? { ...r, ritXit: p.ritXit } : r
+      const shown: PanelRadioState | null = r && p.ritXit ? { ...r, ritXit: p.ritXit } : r
       return { kind: 'svgScene', title: r?.name?.trim() || t.title, scene: radioDocument(args.environment, shown, p.requested, pending, {
         ...view(key), radio: selection, spectrum: spectrumConfig(args.config), panWidthHz, longSwrHold, where, muted: args.config.background === 'muted', settings: host.showRadioSettings !== undefined,
       }) }
@@ -316,7 +314,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
       if (event.controlId === 'radio-name' && event.phase === 'activate' && event.action === 'settings') {
         if (!host.showRadioSettings) throw new Error(t.unavailable)
         const result = await host.showRadioSettings({ id: p.id, ...(selection ? { selection } : {}) })
-        if (!result.accepted) throw new Error(result.reason === 'changed' ? t.changed : t.rejected)
+        if (!result.accepted) throw new Error(result.reason === 'changed' ? t.changed : t.noSettings)
         return { values: {} as Record<string, number> }
       }
       if (event.controlId === 'connection' && event.phase === 'activate' && ['connect', 'disconnect'].includes(event.action)) {
@@ -326,8 +324,12 @@ export function createRadioPanel(host: RadioHost): PanelHook {
         delete p.requested; delete p.mode
         return { values: {} as Record<string, number> }
       }
-      let command: PanelRadioSet & { ritXit?: RitXitSet }
+      let command: PanelRadioSet
       const x = p.ritXit
+      // A tap drawn before this radio's clarifiers were read, or after they went.
+      if (!x && event.controlId.startsWith('rit-xit')) throw new Error(t.stale)
+      // What a refusal puts back: the boxes show what was asked only while the radio may yet follow.
+      const before = { ritXit: p.ritXit, ritXitSent: p.ritXitSent, passband: p.passband, passbandSent: p.passbandSent }
       if (x && event.controlId.startsWith('rit-xit') && (event.phase === 'activate' || (['change', 'commit'].includes(event.phase) && Number.isFinite(event.value)))) {
         const step = p.ritXitStep ?? 50
         const change: RitXitSet | null = event.action === 'rit-toggle' ? { rit: !x.rit }
@@ -378,8 +380,12 @@ export function createRadioPanel(host: RadioHost): PanelHook {
         command = { id: p.id, mode: event.action.slice(5) as typeof modes[number] }
       } else throw new Error(t.invalid)
       if (selection) command.selection = selection
-      const result = await host.setRadio(command)
-      if (!result.accepted) throw new Error(result.reason === 'changed' ? t.changed : result.reason === 'transmitting' ? t.transmitting : result.reason === 'invalid' ? t.invalid : t.rejected)
+      const result = await host.setRadio(command).catch(error => { Object.assign(p, before); throw error })
+      if (!result.accepted) {
+        Object.assign(p, before)
+        const reason = result.reason
+        throw new Error(reason === 'changed' ? t.changed : reason === 'transmitting' ? t.transmitting : reason === 'invalid' ? t.invalid : reason === 'unsupported' ? t.unsupported : t.rejected)
+      }
       // The pill follows the radio's report, not the request; the box shows what was asked until the radio answers.
       if (command.tunerInline !== undefined || command.startTune || command.antenna || command.powerWatts !== undefined) return { values: {} as Record<string, number> }
       if (command.passband) return { values: passbandValues([command.passband.lowHz, command.passband.highHz]) }
@@ -393,7 +399,7 @@ export function createRadioPanel(host: RadioHost): PanelHook {
   }
 }
 
-export function radioDocument(e: PanelEnvironment, r: RadioState | null, requestedHz?: number, pending = '', view: View = {}): SvgScene {
+export function radioDocument(e: PanelEnvironment, r: PanelRadioState | null, requestedHz?: number, pending = '', view: View = {}): SvgScene {
   // Muted: the theme's dialog header as the ground, its gray a step toward the primary hue, and the
   // boxes on it the same tint a step darker, in either mode, so they stand apart from it.
   const muted = e.colors['dialog.header'] ?? e.colors.surfaceContainer
@@ -475,10 +481,10 @@ export function radioDocument(e: PanelEnvironment, r: RadioState | null, request
     const on = r?.status === 'connected' || r?.status === 'connecting'
     const iconY = y + (line - iconSize) / 2
     text('radio-name', r?.name ?? '', nameFromX, y, Math.max(1, iconX - 8 - nameFromX), 'label', c.onSurfaceVariant, 'end')
-    // The logging radio's settings, from a click on its name: over the name alone, not the room it
-    // may run into, which holds the frequency's dial.
-    if (r?.name && r.set === 'A' && view.settings) {
-      const nameWidth = Math.min(iconX - 8 - nameFromX, r.name.length * label.scaledFontSize * .6 + 8)
+    // The logging radio's settings, from a click on its name: over the name alone, and never over
+    // the frequency's dial, which a long name runs over. With no room beside the dial, no button.
+    const nameWidth = Math.min(iconX - 8 - Math.max(nameFromX, frequencyEndX), (r?.name?.length ?? 0) * label.scaledFontSize * .6 + 8)
+    if (r?.name && r.set === 'A' && view.settings && nameWidth > 0) {
       scene.controls!.push({ id: 'radio-name', label: `${t.radioSettings} ${r.name}`, kind: 'button', x: iconX - 8 - nameWidth, y, width: nameWidth, height: line, event: 'settings' })
     }
     layers.push(svg('connection-icon', iconX, iconY, iconSize, iconSize,
@@ -818,7 +824,7 @@ export function radioDocument(e: PanelEnvironment, r: RadioState | null, request
     pills(y)
     passbandBox(left + 12 + pillWidth + 8, y)
     y += Math.max(pillsHeight, passbandHeight) + 10
-    if (ritXit) {
+    if (ritXit && y + ritXitHeight <= floor) {
       ritXitRows(left + 12, y)
       y += ritXitHeight + 10
     }

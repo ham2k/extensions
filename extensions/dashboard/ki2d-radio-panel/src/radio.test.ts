@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { JSONValue, PanelEnvironment, PanelRenderArgs, HookContext, PanelRadioState, PanelRadioSet, PanelRadioSpectrumSet, SvgScene } from '@ham2k/extension-sdk'
+import type { JSONValue, PanelEnvironment, PanelRenderArgs, HookContext, PanelRadioState, PanelRadioSet, PanelRadioResult, PanelRadioSpectrumSet, SvgScene } from '@ham2k/extension-sdk'
+import { host as sdkHost } from '@ham2k/extension-sdk'
 import { createRadioPanel, powerSteps, radioDocument } from './radio.ts'
 
 type Host = Parameters<typeof createRadioPanel>[0]
@@ -526,8 +527,7 @@ test('the clarifiers show under the passband box only for a radio that reads the
 test('the clarifier steps by the mode, moves what is on, and the knob sets the offset it shows', async () => {
   let state = { ...live, mode: 'CW', passband: { lowHz: -250, highHz: 250 }, ritXit: { ...clarifiers } } as PanelRadioState
   const { host, commands } = radioHost(() => state)
-  // `ritXit` is extension API 36's, ahead of an SDK release naming it.
-  const sentRitXit = () => (commands.at(-1) as { ritXit?: unknown } | undefined)?.ritXit
+  const sentRitXit = () => commands.at(-1)?.ritXit
   const panel = createRadioPanel(host)
   await panel.render(args, ctx)
   await panel.onEvent!(event('rit-xit-rit', 'rit-toggle', 'activate'), ctx)
@@ -551,6 +551,41 @@ test('the clarifier steps by the mode, moves what is on, and the knob sets the o
   assert.deepEqual(sentRitXit(), { xitHz: 550 })
   await panel.onEvent!(event('rit-xit-clear', 'clear', 'activate'), ctx)
   assert.deepEqual(sentRitXit(), { ritHz: 0, xitHz: 0 })
+  // Every data mode by the ten, as the app steps it, whatever name the driver gives it.
+  state = { ...live, mode: 'RTTY-USB', ritXit: { ...clarifiers } } as PanelRadioState
+  await panel.render(at(now + 10000), ctx)
+  await panel.onEvent!(event('rit-xit-up', 'up', 'activate'), ctx)
+  assert.deepEqual(sentRitXit(), { ritHz: 10 })
+})
+
+// The boxes show a change ahead of the radio's report of it; one the app refused never comes, so
+// the box must not keep showing it, and the message must say why it was refused.
+test('a refused clarifier change goes back to the radio\'s own, and says why', async () => {
+  const state = { ...live, mode: 'CW', ritXit: { ...clarifiers } } as PanelRadioState
+  let reason: PanelRadioResult['reason'] = 'expired'
+  const { host } = radioHost(() => state, { setRadio: async () => ({ accepted: false, reason, state }) })
+  const panel = createRadioPanel(host)
+  const lit = (scene: SvgScene) => scene.layers.find(l => l.id === 'rit-xit-rit-box')?.svg?.includes(`fill="${environment.colors.primaryLight}"`)
+  await panel.render(args, ctx)
+  await assert.rejects(panel.onEvent!(event('rit-xit-rit', 'rit-toggle', 'activate'), ctx), { message: 'Radio is not connected or its readings are stale.' })
+  assert.equal(lit(sceneOf(await panel.render(args, ctx))), false)
+  reason = 'unsupported'
+  await assert.rejects(panel.onEvent!(event('rit-xit-xit', 'xit-toggle', 'activate'), ctx), { message: 'This radio cannot do that.' })
+  // A tap on a switch drawn before the radio's clarifiers were read.
+  const unread = createRadioPanel(radioHost(() => live).host)
+  await unread.render(args, ctx)
+  await assert.rejects(unread.onEvent!(event('rit-xit-rit', 'rit-toggle', 'activate'), ctx), { message: 'No current radio data' })
+})
+
+// Narrow, the clarifiers go under the pills; a short pane has no room for them, and a control
+// past its edge is one nobody can reach.
+test('narrow and short, the clarifiers show only where they fit', () => {
+  const state = { ...live, passband: { lowHz: 100, highHz: 2800 }, ritXit: { ...clarifiers } } as PanelRadioState
+  for (const height of [200, 260, 600]) {
+    const scene = radioDocument({ ...environment, width: 300, height }, state)
+    for (const c of scene.controls!.filter(c => c.id.startsWith('rit-xit'))) assert.ok(c.y! + c.height! <= height, `${c.id} inside ${height}`)
+    if (height === 600) assert.ok(ritXitControls(scene).length > 0, 'shown where there is room')
+  }
 })
 
 // Muted only moves the ground: a box drawn in the ground's own colour would vanish into it.
@@ -592,4 +627,19 @@ test('the logging radio\'s name opens its settings, where the app offers them', 
   assert.ok(!sceneOf(await other.render(args, ctx)).controls!.some(c => c.id === 'radio-name'))
   const older = createRadioPanel(radioHost(() => logging).host)
   assert.ok(!sceneOf(await older.render(args, ctx)).controls!.some(c => c.id === 'radio-name'))
+  // A long name in a narrower pane runs over the dial; its button still starts where the dial ends.
+  const long = { ...logging, name: 'IC-7300 via flrig' }
+  const narrow = sceneOf(await createRadioPanel(radioHost(() => long, { showRadioSettings }).host).render({ ...args, environment: { ...environment, width: 480 } }, ctx))
+  const longName = narrow.controls!.find(c => c.id === 'radio-name')!, narrowDial = narrow.controls!.find(c => c.id === 'frequency-knob')!
+  assert.ok(longName.x! >= narrowDial.x! + narrowDial.width!, 'clear of the frequency dial')
+  // A refusal says the settings cannot open, not that the radio is gone: it may well be connected.
+  const refused = createRadioPanel(radioHost(() => logging, { showRadioSettings: async () => ({ accepted: false, reason: 'unsupported', state: logging }) }).host)
+  await refused.render(args, ctx)
+  await assert.rejects(refused.onEvent!(event('radio-name', 'settings', 'activate'), ctx), { message: 'This radio’s settings cannot open here.' })
+})
+
+// Every test above hands the panel a host of its own; the bundle hands it the SDK's, and a method
+// that SDK lacks leaves the name plain text in every real app.
+test('the SDK the bundle is built with can open the radio\'s settings', () => {
+  assert.equal(typeof (sdkHost as Host).showRadioSettings, 'function')
 })
