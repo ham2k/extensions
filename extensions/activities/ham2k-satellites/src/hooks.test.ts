@@ -21,6 +21,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 
 import { loadExtension } from "./sdkGapTesting.ts"
+import manifest from "../manifest.json" with { type: "json" }
 
 type Bird = Record<string, unknown>
 
@@ -388,6 +389,16 @@ test("SAT names the bird AND tunes the radio, which a control cannot", async () 
   // Uplink in kHz, and FM because this transponder really is FM.
   assert.deepEqual(commands[0].setVfo, { freq: 145850, mode: "FM" })
   assert.deepEqual((commands[commands.length - 1].updateQso as { refs: unknown[] }).refs, [{ type: "satellite", ref: "SO-50/145.85/fm" }])
+})
+
+test("the manifest asks for what SAT's actions do", async () => {
+  // An app that holds a command's actions to its extension's grants refuses
+  // the whole command when one is missing: SAT would only answer an error.
+  await withBirds([SO_50])
+  const actions = ((await interpret("SAT SO-50"))?.commands ?? []).flatMap((command) => Object.keys(command))
+  assert.deepEqual(actions, ["setVfo", "updateQso"])
+  assert.equal(manifest.requiresRadioWrite, true, "setVfo tunes the radio")
+  assert.equal(manifest.requiresDraftWrite, true, "updateQso changes the contact being logged")
 })
 
 test("a linear transponder is tuned but not moded", async () => {
