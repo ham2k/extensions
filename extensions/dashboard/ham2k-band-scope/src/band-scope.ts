@@ -707,14 +707,15 @@ async function marksFor(
 }
 
 /**
- * The radio alone to [spot], in the spot's mode where [inItsMode] and the radio has one for it. A
+ * The radio alone to [spot], in the spot's mode where [inItsMode] and the radio has one for it: said
+ * even when the radio is in it already, since a frequency sent alone takes the band plan's mode. A
  * refusal is the host's to report, not a success.
  */
 async function tuneAlone(host: BandScopeHost, id: string, spot: ScopeSpot, inItsMode: boolean) {
   const radio = await host.readRadio(id)
   if (!radio?.id) throw new Error("The radio is not connected")
   const mode = inItsMode ? radioModeFor(spot.mode, spot.khz, radio.modes ?? []) : undefined
-  const result = await host.setRadio({ id: radio.id, frequencyHz: Math.round(spot.khz * 1000), ...(mode && mode !== radio.mode ? { mode } : {}) })
+  const result = await host.setRadio({ id: radio.id, frequencyHz: Math.round(spot.khz * 1000), ...(mode ? { mode } : {}) })
   if (!result.accepted) throw new Error(`The radio did not take it${result.reason ? ` (${result.reason})` : ""}`)
   return { values: {} }
 }
@@ -817,7 +818,7 @@ export function createBandScope(host: BandScopeHost): PanelHook {
       if (command === "spot") {
         const spot = args.event.annotation ? view.spots[id]?.get(args.event.annotation) : undefined
         if (!spot) return { values: {} }
-        // Nothing to log at a note: the radio alone, to where it is, in the mode it is in.
+        // Nothing to log at a note: the radio alone, to where it is, its mode the app's to pick.
         if (spot.note) return await tuneAlone(host, id, spot, false)
         // As a Spots Panel tap: the station into this operation's logging fields, which move the
         // radio there too. With no such operation open, the radio alone.

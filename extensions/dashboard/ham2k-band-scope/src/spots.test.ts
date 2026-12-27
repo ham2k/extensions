@@ -431,6 +431,15 @@ test("a click on a spot works it as a Spots Panel tap; with no operation to take
   assert.deepEqual(tuned, [{ id: "k4", frequencyHz: 14250500, mode: "USB" }])
 })
 
+test("a spot's mode is sent with the radio in it already: a frequency alone would take the band plan's", async () => {
+  const { render, event, tuned, refuse } = harness([spot("K1CW", 14250.5, { mode: "CW" })])
+  await render()
+  refuse()
+  await event({ action: "spot:k4", phase: "activate", annotation: "spot:K1CW" })
+  assert.equal(radio.mode, "CW")
+  assert.deepEqual(tuned, [{ id: "k4", frequencyHz: 14250500, mode: "CW" }])
+})
+
 test("two calls copied alike are two places on the band, each worked where it is", async () => {
   // Grouped by call like a station's reports, the second "W1A?" would vanish under the first.
   const { render, event, suggested } = harness([spot("W1A?", 14030, { mode: "CW" }), spot("W1A?", 14300, { mode: "SSB" })])

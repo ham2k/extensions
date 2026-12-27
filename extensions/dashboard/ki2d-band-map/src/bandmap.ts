@@ -773,7 +773,7 @@ export function createBandMap(host: BandMapHost): PanelHook {
       // there too. With no such operation open, the radio alone.
       if (event.action === 'spot') {
         if (!spot) return { values: {} }
-        // Nothing to log at a note: the radio alone, to where it is, in the mode it is in.
+        // Nothing to log at a note: the radio alone, to where it is, its mode the app's to pick.
         if (spot.note) {
           const radio = await host.readRadio(followed)
           if (radio?.id) refusedBy(await host.setRadio({ id: radio.id, frequencyHz: Math.round(spot.khz * 1000) }))
@@ -787,8 +787,9 @@ export function createBandMap(host: BandMapHost): PanelHook {
         const accepted = (followed === 'A' || other?.set === 'A') && (await host.suggestQso({ qso, operationUuid: drawn?.operationUuid })).accepted
         const radio = accepted ? null : other ?? await host.readRadio(followed)
         if (radio?.id) {
+          // Said even when the radio is in it already: a frequency sent alone takes the band plan's mode.
           const mode = radioModeFor(spot.mode ?? spot.planned, spot.khz, radio.modes ?? [])
-          refusedBy(await host.setRadio({ id: radio.id, frequencyHz: Math.round(spot.khz * 1000), ...(mode && mode !== radio.mode ? { mode } : {}) }))
+          refusedBy(await host.setRadio({ id: radio.id, frequencyHz: Math.round(spot.khz * 1000), ...(mode ? { mode } : {}) }))
         }
         return { values: {} }
       }

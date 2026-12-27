@@ -517,8 +517,9 @@ test('a spot clicked on a map following Radio B tunes Radio B, and leaves the lo
   await render(hook, { config, board: [at('K1CW', 7025, { band: '40m' })] })
   await hook.onEvent(event('spot', { annotation: 'spot:K1CW' }, config))
   assert.deepEqual(suggested, [])
-  assert.deepEqual(tuned, [{ id: 'rb', frequencyHz: 7025000 }])
-  // A click on the picture the app did not tune itself tunes B too.
+  // The mode is sent with B in CW already: without it, a CW spot up among the phone would tune in SSB.
+  assert.deepEqual(tuned, [{ id: 'rb', frequencyHz: 7025000, mode: 'CW' }])
+  // A click on the picture the app did not tune itself tunes B too, and says no mode.
   await hook.onEvent(event('scope', { value: 7031000 }, config))
   assert.deepEqual(tuned.at(-1), { id: 'rb', frequencyHz: 7031000 })
 })
@@ -531,7 +532,7 @@ test('a radio picked from the station is worked from the logging fields only whe
     await render(hook, { config: { radio }, board: [at('K1Z', khz, { band })] })
     await hook.onEvent(event('spot', { annotation: 'spot:K1Z' }, { radio }))
     assert.equal(suggested.length, suggests ? 1 : 0, radio)
-    assert.deepEqual(tuned, suggests ? [] : [{ id: 'rx', frequencyHz: 7025000 }], radio)
+    assert.deepEqual(tuned, suggests ? [] : [{ id: 'rx', frequencyHz: 7025000, mode: 'CW' }], radio)
   }
 })
 
