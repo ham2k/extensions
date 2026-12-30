@@ -1,0 +1,58 @@
+{
+  "key": "ham2k-ausparks",
+  "name": "AUSParks: Australian Parks (Beta)",
+  "shortName": "AUSParks",
+  "version": "0.1.0",
+  "description": "Activate and hunt parks and protected areas all over Australia",
+  "category": "activity",
+  "icon": "leaf",
+  "accentColor": "#5E9E1C",
+  "api": 1,
+  "keywords": [
+    "parks",
+    "australia",
+    "activation",
+    "hunting",
+    "ausparks",
+    "vk"
+  ],
+  "relevance": {
+    "entities": [
+      "VK"
+    ]
+  },
+  "hooks": [
+    "activity",
+    "adifFields",
+    "adifImport",
+    "dataFile",
+    "export",
+    "ref:ausparks",
+    "ref:ausparksActivation",
+    "scoring"
+  ],
+  "domains": [
+    "ausparks.com"
+  ],
+  "sharedDependencies": {
+    "@ham2k/lib-callsigns": "^1.0.0",
+    "@ham2k/lib-country-files": "^1.0.0",
+    "@ham2k/lib-dxcc-data": "^1.0.0",
+    "@ham2k/lib-format-tools": "^1.0.0",
+    "@ham2k/lib-geo-tools": "^1.0.0",
+    "@ham2k/lib-operation-data": "^1.0.0",
+    "i18next": "^23.0.0",
+    "liquidjs": "^10.0.0"
+  },
+  "translations": {
+    "es": {
+      "name": "AUSParks: Parques de Australia (Beta)",
+      "description": "Activa y caza parques y áreas protegidas de toda Australia",
+      "keywords": [
+        "parques",
+        "australia",
+        "activación"
+      ]
+    }
+  }
+}

@@ -89,6 +89,16 @@ band map, a contest map and Logbook of the World uploads:
   works toward — the Honor Roll, Worked All States Islands, W-ten — are
   tallies of one chasing program, the islands hunted.
 
+- **`ham2k-ausparks`** — [AUSParks](https://ausparks.com), Australia's own
+  park program, on the air from 1 January 2027, written for the catalog from
+  its [rules](https://ausparks.com/rules.php). Its ref types, `ausparks` and
+  `ausparksActivation`, are new and permanent in the same way. The park list is
+  the directory page's CSV download, fetched by each device and not bundled:
+  AUSParks' terms keep redistribution to itself. It has no API, so its spots
+  come from ParksnPeaks, which carries them as class `AUSP`
+  (`ham2k-parksnpeaks`). `MY_SIG=AUSPARKS` is what other loggers write;
+  AUSParks has not published the value its upload expects.
+
 - **`ki2d-hrwbota`** — [Ham Radio Workbenches On The Air](https://hrwbota.com),
   a three-hour event of hosts on the air from their workbenches, against its
   own tracker (`tracker.hrwbota.com`, whose `docs/spotting-api.md` is the

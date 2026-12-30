@@ -106,20 +106,21 @@ test("reads MHz strings as kHz and the unmarked timestamp as UTC", async () => {
   assert.equal(spots[0].spot.label, "VKFF-1997: Stony Creek Nature Reserve")
 })
 
-test("keeps only WWFF and SiOTA, dropping the awards that arrive from their own sources", async () => {
+test("keeps only WWFF, SiOTA and AUSParks, dropping the awards that arrive from their own sources", async () => {
   // POTA and SOTA copies would show one activator twice, in two sources, with
   // nothing marking them the same.
   const spots = await fetchSpots(
     `[${[
       spotJson({ call: "vk1aa", cls: "WWFF", site: "VKFF-0001" }),
       spotJson({ call: "vk1bb", cls: "SiOTA", site: "VK-SI0001" }),
+      spotJson({ call: "vk1ee", cls: "AUSP", site: "AUS-0133" }),
       spotJson({ call: "vk1cc", cls: "POTA", site: "VK-0001" }),
       spotJson({ call: "vk1dd", cls: "SOTA", site: "VK1/AC-001" }),
     ].join(",")}]`,
   )
 
-  assert.deepEqual(spots.map((s) => s.their.call), ["VK1AA", "VK1BB"])
-  assert.deepEqual(spots.map((s) => s.refs[0].type), ["wwff", "siota"])
+  assert.deepEqual(spots.map((s) => s.their.call), ["VK1AA", "VK1BB", "VK1EE"])
+  assert.deepEqual(spots.map((s) => s.refs[0].type), ["wwff", "siota", "ausparks"])
 })
 
 test("reads the class whatever its case, as the rewritten site spells SiOTA 'SIOTA'", async () => {
@@ -128,6 +129,33 @@ test("reads the class whatever its case, as the rewritten site spells SiOTA 'SIO
   const spots = await fetchSpots(`[${spotJson({ call: "vk3sio", cls: "SIOTA", site: "VK-SI0042" })}]`)
   assert.equal(spots.length, 1)
   assert.deepEqual(spots[0].refs[0], { ref: "VK-SI0042", type: "siota" })
+})
+
+test("every award of a combined spot is read from the list in its comments", async () => {
+  // One row, under one class: the other references are only in the brackets.
+  const spots = await fetchSpots(
+    `[${[
+      spotJson({ call: "vk1aa", cls: "POTA", site: "AU-2210", comments: "[AU-2210, AUS-0133] calling now" }),
+      spotJson({ call: "vk5cz", cls: "WWFF", site: "VKFF-2896", comments: "[VKFF-2896, AU-2888, AUS-1660] " }),
+      spotJson({ call: "vk2ab", cls: "AUSP", site: "AUS-0707", comments: "[AUS-0707, AUS-0708] " }),
+      spotJson({ call: "vk3dd", cls: "AUSP", site: "AUS-0133", comments: "[AUS-0133, VKFF-0833, VK-SI0042, AU-2210]" }),
+      // The operator's own words are not the service's list.
+      spotJson({ call: "vk3cc", cls: "POTA", site: "AU-0001", comments: "QSY to AUS-0133 [AUS-0133] next" }),
+    ].join(",")}]`,
+  )
+
+  assert.deepEqual(
+    spots.map((s) => [s.their.call, s.refs.map((r) => `${r.type} ${r.ref}`)]),
+    [
+      ["VK1AA", ["ausparks AUS-0133"]],
+      ["VK5CZ", ["wwff VKFF-2896"]],
+      ["VK5CZ", ["ausparks AUS-1660"]],
+      ["VK2AB", ["ausparks AUS-0707", "ausparks AUS-0708"]],
+      ["VK3DD", ["ausparks AUS-0133"]],
+      ["VK3DD", ["wwff VKFF-0833"]],
+      ["VK3DD", ["siota VK-SI0042"]],
+    ],
+  )
 })
 
 test("a spot with an unreadable time never evicts a good one, in either feed order", async () => {
@@ -223,19 +251,19 @@ test("posts the activator, reference and kHz frequency the API expects", async (
   assert.equal(body.do_not_lookup, "true")
 })
 
-test("an operation on two awards posts one spot carrying both references", async () => {
+test("an operation on several awards posts one spot carrying their references", async () => {
   respond(OK)
   await pnp.runHook(
     "spots",
     "postSelfSpot",
     {
-      operation: { stationCall: "VK2ABC", refs: [{ type: "wwffActivation", ref: "VKFF-1997" }, { type: "siotaActivation", ref: "VK-SI0042" }, { type: "potaActivation", ref: "AU-0001" }] },
+      operation: { stationCall: "VK2ABC", refs: [{ type: "wwffActivation", ref: "VKFF-1997" }, { type: "siotaActivation", ref: "VK-SI0042" }, { type: "ausparksActivation", ref: "AUS-0133" }, { type: "potaActivation", ref: "AU-0001" }] },
       freq: 7160,
     },
     { ctx: { account: LOGIN } },
   )
   // POTA has its own source and is not this one's to spot.
-  assert.equal(postedBody().reference, "VKFF-1997,VK-SI0042")
+  assert.equal(postedBody().reference, "VKFF-1997,VK-SI0042,AUS-0133")
 })
 
 test("spotting someone else reads the HUNTING ref a QSO carries", async () => {

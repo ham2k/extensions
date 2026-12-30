@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 //
 // ParksnPeaks — a VK/ZL spotting service that carries other awards' spots
-// rather than awards of its own. It is the only source for WWFF and SiOTA
-// activity in that part of the world, so this extension owns no references,
-// no scoring and no ADIF: it reads that feed and posts to it.
+// rather than awards of its own. It is the only source for WWFF, SiOTA and
+// AUSParks activity in that part of the world, so this extension owns no
+// references, no scoring and no ADIF: it reads that feed and posts to it.
 //
-// Inbound is deliberately narrowed to WWFF and SiOTA. The API answers with
+// Inbound is deliberately narrowed to those three. The API answers with
 // every class it knows (POTA and SOTA among them), and HaLo already has each
 // of those from its own source — mapping PnP's copies too would show one
 // activator twice, in two sources, with no way for the operator to tell they
@@ -38,13 +38,15 @@ const SPOT_SOURCE = 'parksnpeaks'
 
 /// The ACTIVATION ref types — what an operation carries — this service takes
 /// a spot for. It is told only the reference and works out the award from it.
-const ACTIVATION_SPOT_TYPES = ['siotaActivation', 'wwffActivation']
+const ACTIVATION_SPOT_TYPES = ['ausparksActivation', 'siotaActivation', 'wwffActivation']
 
 /// The HUNTING ref types, which is what a QSO carries. Spotting someone else
 /// reads these, never the activation types above: a logged contact with a
 /// park has `wwff`, and matching `wwffActivation` there silently disables the
 /// whole other-spot path.
-const HUNTING_SPOT_TYPES = ['siota', 'wwff']
+const HUNTING_SPOT_TYPES = ['ausparks', 'siota', 'wwff']
+
+const AUSPARKS_TYPE = 'ausparks'
 
 /// The classes read back off the feed, UPPER-CASED, mapped to the hunting ref
 /// type each becomes. Anything absent here is dropped — see the header.
@@ -53,6 +55,7 @@ const HUNTING_SPOT_TYPES = ['siota', 'wwff']
 /// once: the old site published 'SiOTA', the October 2026 rewrite publishes
 /// 'SIOTA', and an exact match dropped every silo without a word.
 const INBOUND_REF_TYPES: Record<string, string> = {
+  AUSP: AUSPARKS_TYPE,
   SIOTA: 'siota',
   WWFF: 'wwff',
 }
@@ -69,6 +72,37 @@ interface PnPApiSpot {
   altLocation?: string
   actComments?: string
   actSpoter?: string
+}
+
+/// The awards this source carries, told apart by the shape of a reference.
+const REFERENCE_SHAPES: [RegExp, string][] = [
+  [/^AUS-\d{4,5}$/, AUSPARKS_TYPE],
+  [/^VK-[A-Z]{2,3}\d+$/, 'siota'],
+  [/^[A-Z0-9]{1,4}FF-\d{4}$/, 'wwff'],
+]
+
+/// The awards one row is a spot for, each with its references. A station on
+/// several at once is ONE row under ONE class, and the service lists every
+/// reference in brackets at the front of the comments ('[AU-2210, AUS-0133]
+/// calling now'). Read by class alone, a park spotted together with POTA is
+/// dropped along with POTA's row.
+function awardsOf(spot: PnPApiSpot): { type: string; refs: string[] }[] {
+  const awards = new Map<string, Set<string>>()
+  const add = (type: string, ref: string | undefined) => {
+    const refs = awards.get(type) ?? new Set()
+    awards.set(type, refs)
+    if (ref) refs.add(ref)
+  }
+
+  const type = INBOUND_REF_TYPES[(spot.actClass ?? '').toUpperCase()]
+  if (type) add(type, spot.actSiteID)
+
+  const listed = /^\s*\[([^\]]*)\]/.exec(spot.actComments ?? '')?.[1] ?? ''
+  for (const code of listed.split(',').map((c) => c.trim().toUpperCase())) {
+    const shape = REFERENCE_SHAPES.find(([pattern]) => pattern.test(code))
+    if (shape) add(shape[1], code)
+  }
+  return [...awards].map(([type, refs]) => ({ type, refs: [...refs] }))
 }
 
 /// The references of [container] this service will take a spot for.
@@ -111,8 +145,8 @@ const SpotsHook = {
 
     const spots: Spot[] = []
     for (const spot of apiSpots) {
-      const refType = INBOUND_REF_TYPES[(spot.actClass ?? '').toUpperCase()]
-      if (!refType) continue
+      const awards = awardsOf(spot)
+      if (awards.length === 0) continue
 
       // Published as MHz in a string ('7.160'); everything downstream is kHz.
       const parsed = Number.parseFloat(spot.actFreq ?? '')
@@ -134,25 +168,28 @@ const SpotsHook = {
       if (spot.actComments) sourceInfo.comments = spot.actComments
       if (spot.actSpoter) sourceInfo.spotter = spot.actSpoter.toUpperCase().trim()
 
-      spots.push({
-        their: { call: (spot.actCallsign ?? '').toUpperCase().trim() },
-        freq,
-        band: freq ? bandForFrequency(freq) : undefined,
-        // A spot with no mode is invisible under the panel's DEFAULT mode
-        // filter, so an empty `actMode` — which app-polo wrote this same
-        // fallback for, against this same feed — would silently hide it. The
-        // band plan is read for VK: this service covers VK and ZL, both ITU
-        // region 3.
-        mode: spot.actMode?.toUpperCase() ||
-          (freq ? modeForFrequency(freq, { ituRegion: 3, countryCode: 'AU', entityPrefix: 'VK' }) || undefined : undefined),
-        refs: spot.actSiteID ? [{ ref: spot.actSiteID, type: refType }] : [],
-        spot: {
-          timeInMillis,
-          source: SPOT_SOURCE,
-          label: [spot.actSiteID, spot.altLocation].filter((x) => x).join(': '),
-          sourceInfo,
-        },
-      })
+      // One spot per award, which the panel merges back into one row.
+      for (const { type, refs } of awards) {
+        spots.push({
+          their: { call: (spot.actCallsign ?? '').toUpperCase().trim() },
+          freq,
+          band: freq ? bandForFrequency(freq) : undefined,
+          // A spot with no mode is invisible under the panel's DEFAULT mode
+          // filter, so an empty `actMode` — which app-polo wrote this same
+          // fallback for, against this same feed — would silently hide it. The
+          // band plan is read for VK: this service covers VK and ZL, both ITU
+          // region 3.
+          mode: spot.actMode?.toUpperCase() ||
+            (freq ? modeForFrequency(freq, { ituRegion: 3, countryCode: 'AU', entityPrefix: 'VK' }) || undefined : undefined),
+          refs: refs.map((ref) => ({ ref, type })),
+          spot: {
+            timeInMillis,
+            source: SPOT_SOURCE,
+            label: [refs.join(', '), spot.altLocation].filter((x) => x).join(': '),
+            sourceInfo,
+          },
+        })
+      }
     }
 
     // One row per station PER AWARD. app-polo keeps a single row per station,
@@ -196,7 +233,7 @@ const SpotsHook = {
 
   async postSelfSpot({ operation, freq, mode, comment }: PostSelfSpotRequest, ctx: HookContext): Promise<PostResult> {
     const refs = spottableRefs(operation, ACTIVATION_SPOT_TYPES)
-    if (refs.length === 0) return { ok: false, message: 'No WWFF or SiOTA activation on this operation' }
+    if (refs.length === 0) return { ok: false, message: 'No WWFF, SiOTA or AUSParks activation on this operation' }
     const call = String(operation.stationCall ?? '').trim()
     if (!call) return { ok: false, message: 'This operation has no station callsign to spot' }
     if (!freq) return { ok: false, message: 'There is no frequency to spot' }
@@ -205,7 +242,7 @@ const SpotsHook = {
 
   async postOtherSpot({ qso, comment, spotterCall }: PostOtherSpotRequest, ctx: HookContext): Promise<PostResult> {
     const refs = spottableRefs(qso, HUNTING_SPOT_TYPES)
-    if (refs.length === 0) return { ok: false, message: 'No WWFF or SiOTA reference on this QSO' }
+    if (refs.length === 0) return { ok: false, message: 'No WWFF, SiOTA or AUSParks reference on this QSO' }
     const freq = Number(qso.freq)
     if (!freq) return { ok: false, message: 'This QSO has no frequency to spot' }
     const their = (qso.their ?? {}) as Record<string, unknown>

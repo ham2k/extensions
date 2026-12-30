@@ -2,9 +2,9 @@
   "key": "ham2k-parksnpeaks",
   "name": "PnP: ParksnPeaks Spots",
   "shortName": "PnP",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "api": 1,
-  "description": "VK and ZL spotting service — brings in WWFF and SiOTA spots, and posts yours to them",
+  "description": "VK and ZL spotting service — brings in WWFF, SiOTA and AUSParks spots, and posts yours to them",
   "category": "spots",
   "icon": "forest-outline",
   "accentColor": "#2E7D32",
@@ -13,6 +13,7 @@
     "spotting",
     "wwff",
     "siota",
+    "ausparks",
     "vk",
     "zl"
   ],
@@ -43,7 +44,7 @@
   "translations": {
     "es": {
       "name": "PnP: Spots de ParksnPeaks",
-      "description": "Servicio de spots para VK y ZL — trae spots de WWFF y SiOTA, y publica los tuyos",
+      "description": "Servicio de spots para VK y ZL — trae spots de WWFF, SiOTA y AUSParks, y publica los tuyos",
       "keywords": [
         "spots",
         "spotting",

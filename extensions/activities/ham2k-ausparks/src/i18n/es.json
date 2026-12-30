@@ -1,0 +1,10 @@
+{
+  "invalidReference": "Referencia inválida",
+  "unknownReference": "Parque AUSParks desconocido",
+  "activationControl": "Activación AUSParks",
+  "huntingControl": "AUSParks",
+  "dataFileName": "AUSParks: Todos los Parques",
+  "dataFileDescription": "Base de datos de todas las referencias AUSParks",
+  "park": "parque",
+  "parksPlural": "parques"
+}
