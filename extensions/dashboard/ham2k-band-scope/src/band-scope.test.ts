@@ -295,6 +295,34 @@ test("each logical radio draws its own scope and passband, with the levels dragg
   assert.deepEqual(unavailable.overlays, [])
 })
 
+test("RIT and XIT each draw a line where the radio listens and where it transmits, and nothing while off", () => {
+  const overlays = (ritXit: unknown) => byId(scene({ ...radio(), ritXit } as PanelRadioState), "spectrum").overlays!
+  const passbandOnly = [{ from: -250, to: 250, spectrum: { fill: "#472EC5F0", color: "#D92EC5F0" } }]
+  // A driver that cannot read the clarifiers, or both off: a stray line would say the radio listens or transmits off the dial.
+  assert.deepEqual(overlays(undefined), passbandOnly)
+  assert.deepEqual(overlays(null), passbandOnly)
+  assert.deepEqual(overlays({ rit: false, xit: false, ritHz: 600, xitHz: 600, shared: true }), passbandOnly)
+
+  // The offset is from the dial, not an absolute frequency, and the passband stays where the radio reports it.
+  const rit = overlays({ rit: true, xit: false, ritHz: -350, xitHz: -350, shared: true })
+  assert.deepEqual(rit, [...passbandOnly, { at: -350, spectrum: { color: "#D92EC5F0", width: 2 } }])
+
+  const split = overlays({ rit: true, xit: true, ritHz: 200, xitHz: 1500, shared: false })
+  assert.deepEqual(
+    split.map((o) => o.at),
+    [undefined, 200, 1500],
+  )
+  // Where it transmits must not read as where it listens, nor as the dial.
+  const [, listens, transmits] = split
+  assert.notEqual(transmits.spectrum!.color, listens.spectrum!.color)
+  assert.notEqual(transmits.spectrum!.color, byId(scene(radio()), "spectrum").center!.spectrum!.color)
+  // Only the spectrum: in CW a line down the waterfall would cover the signal being copied.
+  assert.deepEqual([listens.waterfall, transmits.waterfall], [undefined, undefined])
+
+  // With no frequency there is no dial to measure from.
+  assert.deepEqual(byId(scene({ ...radio(), frequencyHz: null, ritXit: { rit: true, xit: true, ritHz: 1, xitHz: 1, shared: true } } as PanelRadioState), "spectrum").overlays, [])
+})
+
 test("single radios and unrelated devices retain the designated-radio view", () => {
   const [main, sub] = dualRadios()
   for (const [selected, available] of [

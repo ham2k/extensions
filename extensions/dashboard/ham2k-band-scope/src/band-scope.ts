@@ -481,15 +481,14 @@ function radioScene(
             spectrum: { color: palette.tuned.line, width: 4 },
             waterfall: { color: palette.tuned.line, width: 4 },
           },
-    overlays: band
-      ? [
-          {
-            from: band[0],
-            to: band[1],
-            spectrum: { fill: palette.tuned.passband, color: palette.tuned.passbandEdge },
-          },
-        ]
-      : [],
+    overlays: [
+      ...(band ? [{ from: band[0], to: band[1], spectrum: { fill: palette.tuned.passband, color: palette.tuned.passbandEdge } }] : []),
+      // The clarifiers, on the spectrum alone, as the dial's line in CW: where the radio listens in
+      // the passband's colour, where it transmits in another. XIT last, so with one offset serving
+      // both, the line that says it transmits there is the one seen.
+      ...(hasFrequency && radio?.ritXit?.rit ? [{ at: radio.ritXit.ritHz, spectrum: { color: palette.tuned.passbandEdge, width: 2 } }] : []),
+      ...(hasFrequency && radio?.ritXit?.xit ? [{ at: radio.ritXit.xitHz, spectrum: { color: palette.tuned.xit, width: 2 } }] : []),
+    ],
     ...(marks?.annotations.length ? { annotations: marks.annotations } : {}),
     ...(marks?.layers.length ? { layers: marks.layers } : {}),
   }

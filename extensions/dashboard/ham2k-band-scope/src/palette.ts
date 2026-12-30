@@ -23,8 +23,8 @@ export interface ScopePalette {
   grid: string
   scale: { background: string; border: string; ink: string }
   trace: { line: string; fill: string; fillBottom: string }
-  /** The tuned frequency and the radio's passband. */
-  tuned: { line: string; passband: string; passbandEdge: string }
+  /** The tuned frequency and the radio's passband; `xit`, where it transmits away from the dial. */
+  tuned: { line: string; passband: string; passbandEdge: string; xit: string }
   waterfall: string[]
   spots: { important: string; self: string; worked: string; plain: string; box: string; leader: string }
   plan: {
@@ -119,7 +119,7 @@ export function scopePalette(app: ThemeColors, colors: ScopeColors = "standard")
     grid: c.outlineVariant,
     scale: { background: c.surfaceContainer, border: c.outlineVariant, ink: c.onSurfaceVariant },
     trace: { line: trace, fill: alpha(trace, 0.55), fillBottom: alpha(trace, 0.12) },
-    tuned: { line: tuned, passband: alpha(tuned, 0.28), passbandEdge: alpha(tuned, 0.85) },
+    tuned: { line: tuned, passband: alpha(tuned, 0.28), passbandEdge: alpha(tuned, 0.85), xit: c.error },
     waterfall: waterfallColors(c, hue),
     spots: { important: c.important, self: c.self, worked: c.worked, plain: c.onSurface, box: alpha(c.surface, 0.7), leader: c.onSurfaceVariant },
     plan: {
