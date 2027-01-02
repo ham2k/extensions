@@ -180,7 +180,7 @@ const SpotsHook = {
     if (response.status !== 200) throw new Error(`WWBOTA API returned HTTP ${response.status}`)
     const apiSpots = JSON.parse(response.body) as WWBOTAApiSpot[]
 
-    return apiSpots.map((spot) => {
+    return apiSpots.filter((spot) => spot.type === 'Live').map((spot) => {
       const references = spot.references ?? []
       // Frequencies arrive in MHz; the rest of HaLo works in kHz.
       const freq = Number(spot.freq)
