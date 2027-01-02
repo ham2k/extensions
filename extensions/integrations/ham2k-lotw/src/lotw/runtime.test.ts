@@ -181,7 +181,7 @@ async function activate(scenario: Scenario = {}) {
   return { account, transfer, push, ctx, credentials, calls, certificate, posts, signs, statusChecks }
 }
 
-function unpackUpload(params: Record<string, unknown>): string {
+function unpackUpload(params: Record<string, unknown>, count: number): string {
   const { bodyBase64, headers } = params
   if (typeof bodyBase64 !== 'string' || !headers || typeof headers !== 'object')
     throw new Error('Expected a binary multipart body')
@@ -191,7 +191,7 @@ function unpackUpload(params: Record<string, unknown>): string {
   if (!boundary) throw new Error('Missing multipart boundary')
   const body = Buffer.from(bodyBase64, 'base64')
   const header = Buffer.from(
-    `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="ham2k-log.tq8"\r\n` +
+    `--${boundary}\r\nContent-Disposition: form-data; name="upfile"; filename="Ham2K-W1AW-20270101-000000-000Z-${count}QSO.tq8"\r\n` +
       'Content-Type: application/octet-stream\r\n\r\n',
     'ascii',
   )
@@ -203,7 +203,7 @@ function unpackUpload(params: Record<string, unknown>): string {
 
 test('the built extension reads the certificate the app holds, signs through the app, and records a binary upload receipt', async () => {
   const f = await activate()
-  assert.equal(manifest.api, 32)
+  assert.equal(manifest.api, 35)
   assert.ok(manifest.hooks.includes('account'))
   assert.ok(manifest.domains.includes('lotw.arrl.org'))
   const fields = await fieldsOf(f.account, f.ctx)
@@ -245,7 +245,7 @@ test('the built extension reads the certificate the app holds, signs through the
   assert.equal(f.statusChecks().length, 1)
   const posts = f.posts()
   assert.equal(posts.length, 1)
-  const text = unpackUpload(posts[0].params)
+  const text = unpackUpload(posts[0].params, 1)
   const certBase64 = f.certificate.raw.toString('base64')
   assert.ok(text.includes(`<CERTIFICATE:${certBase64.length}>${certBase64}\n`))
   const signature = /<SIGN_LOTW_V2\.0:\d+:6>([A-Za-z0-9+/=]+)\n/.exec(text)?.[1]
@@ -260,6 +260,27 @@ test('the built extension reads the certificate the app holds, signs through the
     ),
     true,
   )
+})
+
+test('a full backlog chunk crosses the network once, with every contact signed', async () => {
+  const f = await activate()
+  assert.equal(f.transfer.services[0].chunkSize, 2_500)
+  // Distinct times give distinct signatures. Repeating one would compress
+  // away the bulk of a real file and hide a size limit that rejects it.
+  const records = Array.from({ length: 2_500 }, (_, i) => {
+    const time = String(Math.floor(i / 60) * 100 + (i % 60)).padStart(6, '0')
+    return { uuid: String(i), adif: [request.records[0].adif[0].replace('123456', time)] }
+  })
+  const backlog = { ...request, records, timeLimitMillis: 300_000 }
+  const results = await f.push(backlog, f.ctx)
+  assert.deepEqual(local(results), records.map(({ uuid }) => ({ uuid })))
+  assert.equal(f.signs().length, records.length)
+  assert.equal(f.posts().length, 1)
+  const { timeout } = f.posts()[0].params
+  assert.ok(typeof timeout === 'number' && timeout > 30_000 && timeout <= 285_000)
+  const text = unpackUpload(f.posts()[0].params, records.length)
+  assert.equal(text.match(/<REC_TYPE:8>tCONTACT/g)?.length, records.length)
+  assert.equal(text.match(/<REC_TYPE:8>tSTATION/g)?.length, 1)
 })
 
 test('a certificate whose key is not on this device fails Test, and stops the push before sending', async () => {

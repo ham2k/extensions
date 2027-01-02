@@ -66,7 +66,8 @@ test('forwards only the selected byte view, timeout and redirect refusal to the 
 test('carries the signed-file multipart payload through the SDK seam byte for byte', async () => {
   const host = makeHost()
   const tq8 = gzipSync(new Uint8Array([0, 0x8b, 0xff]))
-  assert.deepEqual(await uploadLotwTq8(tq8, createLotwHostAdapters(host).transport), {
+  const { transport } = createLotwHostAdapters(host)
+  assert.deepEqual(await uploadLotwTq8(tq8, 'sample.tq8', transport, () => 90_000), {
     state: 'queued',
   })
   assert.equal(host.fetch.mock.callCount(), 1)
@@ -78,7 +79,7 @@ test('carries the signed-file multipart payload through the SDK seam byte for by
   const partStart = requestBody.indexOf('\r\n\r\n') + 4
   assert.deepEqual(requestBody.subarray(partStart, partStart + tq8.byteLength), tq8)
   assert.equal(options?.redirect, 'error')
-  assert.equal(options?.timeout, 30_000)
+  assert.equal(options?.timeout, 90_000)
 })
 
 test('accepts the 16 MiB request limit and refuses one byte more before HTTP', async () => {
@@ -134,10 +135,12 @@ for (const [message, detail] of [
     )
     assert.equal(host.fetch.mock.callCount(), 1)
     host.fetch.mock.resetCalls()
-    assert.deepEqual(await uploadLotwTq8(gzipSync('synthetic contacts'), adapters.transport), {
+    const tq8 = gzipSync('synthetic contacts')
+    assert.deepEqual(await uploadLotwTq8(tq8, 'sample.tq8', adapters.transport, () => 45_000), {
       state: 'unknown',
       detail,
     })
-    assert.equal(host.fetch.mock.callCount(), 1)
+    const transient = detail === 'Request timed out' || detail === 'Network request failed'
+    assert.equal(host.fetch.mock.callCount(), transient ? 2 : 1)
   })
 }

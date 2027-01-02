@@ -387,11 +387,11 @@ test('signs host-prepared ADIF and returns id-less receipts only after queue ack
     url: 'https://lotw.arrl.org/lotw/upload',
     method: 'POST',
     redirect: 'error',
-    timeout: 30_000,
+    timeout: 45_000,
   })
 })
 
-test('combines consecutive contacts from one location and separates a changed location', async () => {
+test('one file signs each contact with the station it names, even after a location change', async () => {
   const f = fixture()
   assert.deepEqual(
     await f.push([
@@ -401,12 +401,23 @@ test('combines consecutive contacts from one location and separates a changed lo
     ]),
     [{ uuid: 'one' }, { uuid: 'two' }, { uuid: 'three' }],
   )
-  assert.equal(f.transport.mock.callCount(), 2)
-  const files = f.signing.gzip.mock.calls.map((call) => call.arguments[0])
-  assert.equal(files[0].match(/<REC_TYPE:8>tCONTACT/g)?.length, 2)
-  assert.ok(files[0].includes('<GRIDSQUARE:6>FN31PR'))
-  assert.ok(files[1].includes('<GRIDSQUARE:6>FN32AA'))
-  assert.ok(!files[1].includes('TOLLAND'))
+  assert.equal(f.transport.mock.callCount(), 1)
+  assert.equal(f.signing.gzip.mock.callCount(), 1)
+  const text = f.signing.gzip.mock.calls[0].arguments[0]
+  const [cert, first, one, two, second, three, end] = text.split('<eor>\n')
+  assert.match(cert, /tCERT\n<CERT_UID:1>1/)
+  assert.match(first, /tSTATION\n<STATION_UID:1>1\n<CERT_UID:1>1/)
+  assert.match(first, /<GRIDSQUARE:6>FN31PR/)
+  for (const contact of [one, two]) {
+    assert.match(contact, /tCONTACT\n<STATION_UID:1>1/)
+    assert.match(contact, /<SIGNDATA:\d+>.*FN31PR.*TOLLAND/)
+  }
+  assert.match(second, /tSTATION\n<STATION_UID:1>2\n<CERT_UID:1>1/)
+  assert.match(second, /<GRIDSQUARE:6>FN32AA/)
+  assert.match(three, /tCONTACT\n<STATION_UID:1>2/)
+  assert.match(three, /<SIGNDATA:\d+>.*FN32AA/)
+  assert.doesNotMatch(second + three, /TOLLAND/)
+  assert.equal(end, '')
 })
 
 test('reduces repeated program records for one contact without changing its signed identity', async () => {
@@ -531,7 +542,7 @@ test('refuses a delete and an empty record alone, and a malformed chunk whole', 
   // contact's: no result could say which record they belong to.
   for (const records of [
     [record('one'), record('one')],
-    Array.from({ length: 26 }, (_, index) => record(String(index))),
+    Array.from({ length: 2_501 }, (_, index) => record(String(index))),
   ]) {
     await assert.rejects(f.push(records), { message: /Could not prepare/ })
   }
@@ -560,11 +571,11 @@ for (const [kind, message] of [
   ['rejected', /LoTW refused/],
   [
     'unknown',
-    'LoTW upload unconfirmed (HTTP 200 with no LoTW acknowledgement after 0 ms). LoTW may have received the file. Check Your Account → Your Activity in LoTW before retrying.',
+    'LoTW upload unconfirmed (HTTP 200 with no LoTW acknowledgement after 0 ms). Check Your Account → Your Activity for Ham2K-W1AW-20270101-000000-000Z-2QSO.tq8 before retrying. It may still be queued; only processed files appear there.',
   ],
   [
     'transport',
-    'LoTW upload unconfirmed (Upload request failed after 0 ms). LoTW may have received the file. Check Your Account → Your Activity in LoTW before retrying.',
+    'LoTW upload unconfirmed (Upload request failed after 0 ms). Check Your Account → Your Activity for Ham2K-W1AW-20270101-000000-000Z-2QSO.tq8 before retrying. It may still be queued; only processed files appear there.',
   ],
 ] as const) {
   test(`throws on the first ${kind} upload so core stops later chunks`, async () => {
@@ -585,53 +596,71 @@ for (const [kind, message] of [
   })
 }
 
-test('reports the failed upload duration and leaves the whole chunk for an operator retry', async () => {
+test('two transient failures leave the upload unconfirmed and share the original deadline', async () => {
   const f = fixture(8_000)
-  f.transport.mock.mockImplementationOnce(async () => {
-    f.advance(5_000)
-    return { status: 200, body: '<!-- .UPL. accepted -->' }
-  }, 0)
-  f.transport.mock.mockImplementationOnce(async () => {
-    f.advance(1_234.6)
+  f.transport.mock.mockImplementation(async () => {
+    f.advance(15_000)
     return { status: 503, body: 'private server reply' }
-  }, 1)
-  const records = [
-    record('one'),
-    record('two', { MY_GRIDSQUARE: 'FN32AA' }),
-    record('three', { MY_GRIDSQUARE: 'FN33AA' }),
-  ]
-  await assert.rejects(f.push(records), {
-    message:
-      'LoTW upload unconfirmed (HTTP 503 after 1235 ms). LoTW may have received the file. Check Your Account → Your Activity in LoTW before retrying.',
   })
-  assert.equal(f.transport.mock.callCount(), 2)
-  // Core has no results from the failed chunk; a later explicit retry may
-  // replay its accepted subbatch. The adapter never retries by itself.
-  assert.deepEqual(
-    await f.push(records),
-    records.map(({ uuid }) => ({ uuid })),
-  )
-  assert.equal(f.transport.mock.callCount(), 5)
+  await assert.rejects(f.push([record('one'), record('two', { MODE: 'UNSUPPORTED' })]), {
+    message:
+      'LoTW upload unconfirmed (HTTP 503 after 30000 ms). Check Your Account → Your Activity for Ham2K-W1AW-20270101-000000-000Z-1QSO.tq8 before retrying. It may still be queued; only processed files appear there.',
+  })
+  assert.deepEqual(f.transport.mock.calls.map((call) => call.arguments[0].timeout), [37_000, 22_000])
+  assert.equal(f.signing.signSha1.mock.callCount(), 1)
+  assert.equal(f.transport.mock.calls[0].arguments[0].body, f.transport.mock.calls[1].arguments[0].body)
 })
 
-test('counts connection and upload time against the same elapsed budget', async () => {
-  const f = fixture(8_000)
-  f.transport.mock.mockImplementation(async (request) => {
-    f.advance(request.timeout)
-    return { status: 200, body: '<!-- .UPL. accepted -->' }
+test('an expired retry budget cannot turn the first POST into a claim nothing was sent', async () => {
+  const f = fixture(12_000)
+  f.transport.mock.mockImplementationOnce(async () => {
+    f.advance(30_000)
+    return { status: 504, body: '' }
   })
-  await assert.rejects(
-    f.push([
-      record('one'),
-      record('two', { MY_GRIDSQUARE: 'FN32AA' }),
-      record('three', { MY_GRIDSQUARE: 'FN33AA' }),
-    ]),
-    { message: 'Time ran out partway through this LoTW upload. Push again to send the rest.' },
-  )
-  assert.deepEqual(
-    f.transport.mock.calls.map((call) => call.arguments[0].timeout),
-    [30_000, 7_000],
-  )
+  await assert.rejects(f.push([record('one')]), { message: /unconfirmed \(HTTP 504 after 30000 ms\)/ })
+  assert.equal(f.transport.mock.callCount(), 1)
+})
+
+test('a refused retry cannot rule out acceptance of the first copy', async () => {
+  const f = fixture()
+  f.transport.mock.mockImplementationOnce(async () => ({ status: 502, body: '' }))
+  f.transport.mock.mockImplementationOnce(async () => ({ status: 200, body: '<!-- .UPL. rejected -->' }), 1)
+  await assert.rejects(f.push([record('one')]), { message: /unconfirmed.*HTTP 502/ })
+  assert.equal(f.transport.mock.callCount(), 2)
+})
+
+test('a refusal or ambiguous acknowledgement is not a transient server failure', async () => {
+  for (const body of ['<!-- .UPL. rejected -->', '<!-- .UPL. accepted -->']) {
+    const f = fixture()
+    f.transport.mock.mockImplementationOnce(async () => ({ status: 503, body }))
+    await assert.rejects(f.push([record('one')]), { message: /unconfirmed/ })
+    assert.equal(f.transport.mock.callCount(), 1)
+  }
+})
+
+// Two different limits for the same record count catch a copy of the
+// host's formula, which would drift as soon as the app changed its budget.
+for (const [timeLimitMillis, expected] of [[60_120, 7_120], [120_000, 67_000]]) {
+  test(`a 501-record push uses the supplied ${timeLimitMillis} ms limit for HTTP`, async () => {
+    const f = fixture(38_000)
+    const records = Array.from({ length: 501 }, (_, i) => record(String(i)))
+    await f.hook.push({ ...f.request(records), timeLimitMillis }, context)
+    assert.equal(f.transport.mock.calls[0].arguments[0].timeout, expected)
+  })
+}
+
+test('a large chunk that runs out of signing time stops without posting a partial file', async () => {
+  const f = fixture()
+  f.signing.signSha1.mock.mockImplementationOnce(async () => {
+    f.advance(40_121)
+    return vector.signatureBase64
+  })
+  const records = Array.from({ length: 501 }, (_, i) => record(String(i)))
+  await assert.rejects(f.hook.push({ ...f.request(records), timeLimitMillis: 60_120 }, context), {
+    message: /nothing was sent/,
+  })
+  assert.equal(f.signing.signSha1.mock.callCount(), 1)
+  assert.equal(f.transport.mock.callCount(), 0)
 })
 
 test('an upload that could not finish in time is not started', async () => {

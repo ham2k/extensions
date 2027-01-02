@@ -111,7 +111,10 @@ const CONTACT_ORDER = [
   'QSO_TIME',
   'SAT_NAME',
 ]
-const MAX_TQ8_BYTES = 512_000
+export const maxLotwContacts = 2_500
+// Leave room for 2,500 signatures of up to 512 bytes and the signed fields,
+// well below the host's 16 MiB multipart request limit.
+const MAX_TQ8_BYTES = 4 * 1024 * 1024
 
 /**
  * A contact LoTW will not take, in words the operator can act on. Its message
@@ -373,26 +376,29 @@ export function requireTq8Bytes(tq8: Uint8Array): void {
 
 export async function buildSignedTq8(
   port: LotwSigningPort,
-  station: LotwStation,
-  contacts: readonly LotwContact[],
+  groups: readonly { station: LotwStation; contacts: readonly LotwContact[] }[],
   nowMillis: number,
 ): Promise<Uint8Array> {
-  if (contacts.length === 0 || contacts.length > 100) {
-    throw new Error('LoTW signed batch must contain 1 to 100 contacts')
+  const count = groups.reduce((sum, group) => sum + group.contacts.length, 0)
+  if (count === 0 || count > maxLotwContacts) {
+    throw new Error(`LoTW signed batch must contain 1 to ${maxLotwContacts} contacts`)
   }
   const { certificate } = port
   requireUsableCertificate(certificate, nowMillis)
-  if (callsign(station.callsign) !== certificate.callsign || station.dxcc !== certificate.dxcc) {
-    throw new Error('LoTW station callsign and DXCC must match the certificate')
-  }
-  const own = stationFields(station)
   const seen = new Set<string>()
-  const batch = contacts.map((contact) => {
-    if (!contact.id || seen.has(contact.id)) throw new Error('LoTW contacts must have unique IDs')
-    seen.add(contact.id)
-    const fields = contactFields(contact)
-    requireCertificateDates(certificate, fields.QSO_DATE)
-    return fields
+  const batch = groups.map(({ station, contacts }) => {
+    if (callsign(station.callsign) !== certificate.callsign || station.dxcc !== certificate.dxcc) {
+      throw new Error('LoTW station callsign and DXCC must match the certificate')
+    }
+    const own = stationFields(station)
+    const fields = contacts.map((contact) => {
+      if (!contact.id || seen.has(contact.id)) throw new Error('LoTW contacts must have unique IDs')
+      seen.add(contact.id)
+      const fields = contactFields(contact)
+      requireCertificateDates(certificate, fields.QSO_DATE)
+      return fields
+    })
+    return { own, contacts: fields }
   })
   const records = [
     field('TQSL_IDENT', `Ham2K Logger LoTW ${manifest.version}`),
@@ -400,23 +406,30 @@ export async function buildSignedTq8(
     field('CERT_UID', '1'),
     field('CERTIFICATE', base64(certificate.derBase64, 16_384)),
     '<eor>\n',
-    field('REC_TYPE', 'tSTATION'),
-    field('STATION_UID', '1'),
-    field('CERT_UID', '1'),
-    ...Object.entries(own).map(([name, value]) => field(name, value)),
-    '<eor>\n',
   ]
-  for (const contact of batch) {
-    const canonical = signingData(own, contact)
-    const signature = base64(await port.signSha1(canonical), 684)
+  // Like TQSL, issue a new station ID at each location change. The contact
+  // must name the same station whose fields went into its signature.
+  for (const [index, { own, contacts }] of batch.entries()) {
+    const uid = String(index + 1)
     records.push(
-      field('REC_TYPE', 'tCONTACT'),
-      field('STATION_UID', '1'),
-      ...Object.entries(contact).map(([name, value]) => field(name, value)),
-      field('SIGN_LOTW_V2.0', signature),
-      field('SIGNDATA', canonical),
+      field('REC_TYPE', 'tSTATION'),
+      field('STATION_UID', uid),
+      field('CERT_UID', '1'),
+      ...Object.entries(own).map(([name, value]) => field(name, value)),
       '<eor>\n',
     )
+    for (const contact of contacts) {
+      const canonical = signingData(own, contact)
+      const signature = base64(await port.signSha1(canonical), 684)
+      records.push(
+        field('REC_TYPE', 'tCONTACT'),
+        field('STATION_UID', uid),
+        ...Object.entries(contact).map(([name, value]) => field(name, value)),
+        field('SIGN_LOTW_V2.0', signature),
+        field('SIGNDATA', canonical),
+        '<eor>\n',
+      )
+    }
   }
   const bytes = await port.gzip(records.join(''))
   requireTq8Bytes(bytes)
