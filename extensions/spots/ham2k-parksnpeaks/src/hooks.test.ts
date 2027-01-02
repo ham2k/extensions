@@ -158,6 +158,17 @@ test("every award of a combined spot is read from the list in its comments", asy
   )
 })
 
+test("the label drops the reference and grid the service adds to the place's name", async () => {
+  const label = async (location: string) =>
+    (await fetchSpots(`[${spotJson({ call: "vk1ao", site: "VKFF-4468", location })}]`))[0].spot.label
+
+  assert.equal(await label("14 Mile Bushland Reserve [VKFF-4468] {QF14po}"), "VKFF-4468: 14 Mile Bushland Reserve")
+  assert.equal(await label("14 Mile Bushland Reserve {QF14po}"), "VKFF-4468: 14 Mile Bushland Reserve")
+  // Brackets of the name's own stay.
+  assert.equal(await label("Coronado (AZ) [North]"), "VKFF-4468: Coronado (AZ) [North]")
+  assert.equal(await label("[VKFF-4468] {QF14po}"), "VKFF-4468")
+})
+
 test("a spot with an unreadable time never evicts a good one, in either feed order", async () => {
   // Malformed-row-FIRST is the order that catches a NaN time: NaN fails every
   // comparison, so it holds the slot and discards every good row after it,

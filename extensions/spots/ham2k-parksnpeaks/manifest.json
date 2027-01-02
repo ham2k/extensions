@@ -2,7 +2,7 @@
   "key": "ham2k-parksnpeaks",
   "name": "PnP: ParksnPeaks Spots",
   "shortName": "PnP",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "api": 1,
   "description": "VK and ZL spotting service — brings in WWFF, SiOTA and AUSParks spots, and posts yours to them",
   "category": "spots",

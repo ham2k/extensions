@@ -105,6 +105,13 @@ function awardsOf(spot: PnPApiSpot): { type: string; refs: string[] }[] {
   return [...awards].map(([type, refs]) => ({ type, refs: [...refs] }))
 }
 
+/// The place's name alone. The service ends it with the reference and grid
+/// ('Yarra Ranges National Park [VKFF-0556] {QF32ah}'), and the label already
+/// starts with the reference — under AUSParks, a different one.
+function placeName(location: string | undefined): string {
+  return (location ?? '').replace(/(\s*(\[[A-Z0-9/-]*\d\]|\{[A-R]{2}\d{2}[A-X0-9]*\}))+\s*$/i, '').trim()
+}
+
 /// The references of [container] this service will take a spot for.
 function spottableRefs(container: Record<string, unknown>, types: string[]): string[] {
   return (((container.refs as Ref[] | undefined) ?? [])).flatMap((r) => (types.includes(r.type) && r.ref ? [r.ref] : []))
@@ -185,7 +192,7 @@ const SpotsHook = {
           spot: {
             timeInMillis,
             source: SPOT_SOURCE,
-            label: [refs.join(', '), spot.altLocation].filter((x) => x).join(': '),
+            label: [refs.join(', '), placeName(spot.altLocation)].filter((x) => x).join(': '),
             sourceInfo,
           },
         })
